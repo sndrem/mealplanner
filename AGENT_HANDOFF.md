@@ -2,37 +2,33 @@
 
 ## Current Objective
 
-`issue/326-paste-shopping-note` lets a family member paste a note, review the shopping rows Gemini proposes, correct the category, and only then add them to the family list. The branch was cut from current `origin/main` (`de329f9`) with `--no-track` because local `main` was ahead.
+MCP can answer which dinners a Europe/Oslo calendar week has, including proposals. Status does not decide whether a week counts.
 
 ## Completed
 
-- `/families/:familyId/shopping/paste` interprets a note with Gemini (`gemini-3.6-flash`, JSON schema). The prompt includes the existing ingredient categories. A valid model category is shown on the review row; an unknown id falls back to the quick-add resolver. Nothing is written on interpret.
-- Review rows can change name, quantity, and category, or be removed. **Legg til på listen** writes each remaining row with `createFamilyShoppingItem` using the chosen category, then redirects with a relative `shopping-note-items-added` notice. A blank quantity is stored as `1`.
-- **Lim inn notat** sits under the progress line on the store-mode handleliste (`/families/:familyId/store-mode`), outside the bottom quick-add bar. Confirm, Avbryt, and Tilbake return to that list.
+- `get_week_meal_plan` accepts `when` (`current`, `next`, `previous`) or a `date` (`YYYY-MM-DD`). The server resolves Monday–Sunday. `date` wins over `when`. An invalid date is a tool error.
+- Any family plan whose dates overlap that week is returned, including `PROPOSED`. If several overlap, the newest `updatedAt` wins. Days without a dinner are empty.
+- `get_current_week_meal_plan` uses the same lookup for the current week. Shopping and store mode still use live `DRAFT` / `APPROVED` plans only. `list_meal_plans` still hides proposals.
 
 ## Files To Read First
 
-- `app/routes/family-shopping-paste.tsx` — interpret and confirm actions
-- `app/lib/shopping-note.server.ts` — Gemini call
-- `app/lib/shopping-note.ts` — caps, prompt, and validation
-- `app/components/shopping-note-paste.tsx` — paste and review screen
+- `app/lib/mcp-handler.server.ts` — `get_week_meal_plan` tool
+- `app/lib/mcp-tools.server.ts` — week resolution and dinner payload
+- `app/lib/meal-plan-for-date.server.ts` — overlap lookup without a status filter
+- `docs/mcp.md` — client-facing tool notes
 
 ## Validation
 
-- `npm run prisma:generate` — passed
-- `npm run lint` — passed
-- `npm run test:run` — 868 tests passed
-- `npm run typecheck` — passed
-- `npm run build` — passed earlier in this branch
-- Signed-in browser check was not run. The agent browser was redirected to login.
+- `npx vitest run app/lib/meal-plan-for-date.server.test.ts app/lib/meal-plan-week.test.ts app/lib/mcp-tools.server.test.ts` — 75 tests passed
+- Lint diagnostics on the edited files were clean
+- `npm run lint`, `npm run typecheck`, and a full `npm run test:run` were not run
 
 ## Open Items
 
-- A database error after the first create can leave a partial list. Submitting again can duplicate the rows that already succeeded.
-- A category change on a register match updates that shopping item only. It does not change the ingredient’s default category.
 - `temp-delete-later/` is untracked and stays out of the commit.
-- Confirm in the signed-in store list: paste a Norwegian note, change one category, remove one row, submit, and see the items. Repeat and abort.
+- Local `main` was already 7 commits ahead of `origin/main` before this commit. Pushing publishes those too.
+- A signed-in MCP call against a proposal week was not run.
 
 ## Next Step
 
-Review and merge the pull request for #326.
+Call `get_week_meal_plan` with `when: "next"` against a family that has a proposal for next week and confirm the dinners come back.

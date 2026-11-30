@@ -2,9 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const {
   findMealPlanCoveringDateMock,
+  findMealPlanOverlappingWeekMock,
   getAccessibleRecipeDetailMock,
   getCalendarWeekBoundsMock,
   getCalendarWeekDatesMock,
+  getNextCalendarWeekBoundsMock,
+  getPreviousCalendarWeekBoundsMock,
   getFamilyShoppingDataMock,
   getFamilyStoreModeDataMock,
   getMealPlanPlanningDataMock,
@@ -30,9 +33,12 @@ const {
     },
   },
   findMealPlanCoveringDateMock: vi.fn(),
+  findMealPlanOverlappingWeekMock: vi.fn(),
   getAccessibleRecipeDetailMock: vi.fn(),
   getCalendarWeekBoundsMock: vi.fn(),
   getCalendarWeekDatesMock: vi.fn(),
+  getNextCalendarWeekBoundsMock: vi.fn(),
+  getPreviousCalendarWeekBoundsMock: vi.fn(),
   getFamilyShoppingDataMock: vi.fn(),
   getFamilyStoreModeDataMock: vi.fn(),
   getMealPlanPlanningDataMock: vi.fn(),
@@ -57,6 +63,7 @@ vi.mock("./recipe.server", () => ({
 
 vi.mock("./meal-plan-for-date.server", () => ({
   findMealPlanCoveringDate: findMealPlanCoveringDateMock,
+  findMealPlanOverlappingWeek: findMealPlanOverlappingWeekMock,
 }));
 
 vi.mock("./meal-plan.server", () => ({
@@ -69,6 +76,8 @@ vi.mock("./meal-plan.server", () => ({
 vi.mock("./meal-plan-week", () => ({
   getCalendarWeekBounds: getCalendarWeekBoundsMock,
   getCalendarWeekDates: getCalendarWeekDatesMock,
+  getNextCalendarWeekBounds: getNextCalendarWeekBoundsMock,
+  getPreviousCalendarWeekBounds: getPreviousCalendarWeekBoundsMock,
 }));
 
 vi.mock("./shopping.server", () => ({
@@ -101,6 +110,7 @@ vi.mock("./fetch-recipe-cover.server", () => ({
 import {
   createMealPlanProposalForMcp,
   getCurrentWeekMealPlanForMcp,
+  getWeekMealPlanForMcp,
   getActiveShoppingListForMcp,
   getRecentDinnersForMcp,
   getRecipeForMcp,
@@ -304,7 +314,7 @@ describe("mcp-tools.server", () => {
       weekStart: "2026-08-31",
     });
     getCalendarWeekDatesMock.mockReturnValue(["2026-08-31", "2026-09-01"]);
-    findMealPlanCoveringDateMock.mockResolvedValue(null);
+    findMealPlanOverlappingWeekMock.mockResolvedValue(null);
 
     await expect(getCurrentWeekMealPlanForMcp(actor)).resolves.toEqual({
       dinners: [
@@ -340,7 +350,7 @@ describe("mcp-tools.server", () => {
       weekStart: "2026-08-31",
     });
     getCalendarWeekDatesMock.mockReturnValue(["2026-08-31", "2026-09-01"]);
-    findMealPlanCoveringDateMock.mockResolvedValue({
+    findMealPlanOverlappingWeekMock.mockResolvedValue({
       endDate: new Date("2026-09-06T00:00:00.000Z"),
       id: "plan-1",
       startDate: new Date("2026-08-31T00:00:00.000Z"),
@@ -414,6 +424,150 @@ describe("mcp-tools.server", () => {
       weekEnd: "2026-09-06",
       weekStart: "2026-08-31",
     });
+  });
+
+  it("returns empty dinners for next week when no plan overlaps", async () => {
+    getNextCalendarWeekBoundsMock.mockReturnValue({
+      weekEnd: "2026-09-13",
+      weekStart: "2026-09-07",
+    });
+    getCalendarWeekDatesMock.mockReturnValue(["2026-09-07", "2026-09-08"]);
+    findMealPlanOverlappingWeekMock.mockResolvedValue(null);
+
+    await expect(
+      getWeekMealPlanForMcp({ ...actor, when: "next" }),
+    ).resolves.toEqual({
+      dinners: [
+        {
+          date: "2026-09-07",
+          description: null,
+          freezerLabel: null,
+          imageUrl: null,
+          note: null,
+          recipeId: null,
+          title: null,
+        },
+        {
+          date: "2026-09-08",
+          description: null,
+          freezerLabel: null,
+          imageUrl: null,
+          note: null,
+          recipeId: null,
+          title: null,
+        },
+      ],
+      mealPlan: null,
+      weekEnd: "2026-09-13",
+      weekStart: "2026-09-07",
+    });
+    expect(getNextCalendarWeekBoundsMock).toHaveBeenCalled();
+    expect(getCalendarWeekBoundsMock).not.toHaveBeenCalled();
+    expect(findMealPlanOverlappingWeekMock).toHaveBeenCalledWith({
+      familyId: "family-1",
+      weekEnd: "2026-09-13",
+      weekStart: "2026-09-07",
+    });
+    expect(getMealPlanPlanningDataMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the calendar week containing date, even when when is next", async () => {
+    getCalendarWeekBoundsMock.mockReturnValue({
+      weekEnd: "2026-09-13",
+      weekStart: "2026-09-07",
+    });
+    getCalendarWeekDatesMock.mockReturnValue(["2026-09-09"]);
+    findMealPlanOverlappingWeekMock.mockResolvedValue(null);
+
+    await expect(
+      getWeekMealPlanForMcp({
+        ...actor,
+        date: "2026-09-09",
+        when: "next",
+      }),
+    ).resolves.toMatchObject({
+      mealPlan: null,
+      weekEnd: "2026-09-13",
+      weekStart: "2026-09-07",
+    });
+    expect(getCalendarWeekBoundsMock).toHaveBeenCalledWith(
+      new Date("2026-09-09T12:00:00.000Z"),
+    );
+    expect(getNextCalendarWeekBoundsMock).not.toHaveBeenCalled();
+  });
+
+  it("returns a proposed plan for the requested week", async () => {
+    getCalendarWeekBoundsMock.mockReturnValue({
+      weekEnd: "2026-09-13",
+      weekStart: "2026-09-07",
+    });
+    getCalendarWeekDatesMock.mockReturnValue(["2026-09-07"]);
+    findMealPlanOverlappingWeekMock.mockResolvedValue({
+      endDate: new Date("2026-09-13T00:00:00.000Z"),
+      id: "plan-proposed",
+      startDate: new Date("2026-09-07T00:00:00.000Z"),
+      status: "PROPOSED",
+      title: "Uke 37",
+    });
+    getMealPlanPlanningDataMock.mockResolvedValue({
+      mealPlan: {
+        endDate: new Date("2026-09-13T00:00:00.000Z"),
+        entries: [
+          {
+            date: new Date("2026-09-07T00:00:00.000Z"),
+            freezerItem: null,
+            mealType: "DINNER",
+            note: null,
+            recipe: {
+              description: "Fiskemiddag",
+              imageUrl: null,
+              title: "Laks",
+            },
+            recipeId: "recipe-laks",
+          },
+        ],
+        id: "plan-proposed",
+        startDate: new Date("2026-09-07T00:00:00.000Z"),
+        status: "PROPOSED",
+        title: "Uke 37",
+      },
+    });
+
+    await expect(
+      getWeekMealPlanForMcp({ ...actor, date: "2026-09-09" }),
+    ).resolves.toEqual({
+      dinners: [
+        {
+          date: "2026-09-07",
+          description: "Fiskemiddag",
+          freezerLabel: null,
+          imageUrl: null,
+          note: null,
+          recipeId: "recipe-laks",
+          title: "Laks",
+        },
+      ],
+      mealPlan: {
+        endDate: "2026-09-13",
+        id: "plan-proposed",
+        startDate: "2026-09-07",
+        status: "PROPOSED",
+        title: "Uke 37",
+      },
+      weekEnd: "2026-09-13",
+      weekStart: "2026-09-07",
+    });
+  });
+
+  it("rejects a date that is not YYYY-MM-DD", async () => {
+    await expect(
+      getWeekMealPlanForMcp({ ...actor, date: "2026-13-40" }),
+    ).resolves.toEqual({
+      formError: "Datoen må være på formen ÅÅÅÅ-MM-DD.",
+      status: "VALIDATION_ERROR",
+    });
+    expect(findMealPlanOverlappingWeekMock).not.toHaveBeenCalled();
+    expect(getCalendarWeekBoundsMock).not.toHaveBeenCalled();
   });
 
   it("lists meal plan summaries", async () => {

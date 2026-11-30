@@ -45,7 +45,8 @@ Authenticated clients can call:
 - `list_recipes` — family and global recipes (title, description, image URL, tags, servings, prep)
 - `get_recipe` — one recipe including ingredients (category id/key/name, preferred store), tags, and reminder suggestions
 - `list_ingredient_categories` — global ingredient categories (`id`, `key`, `displayName`) for `upsert_recipe`
-- `get_current_week_meal_plan` — Europe/Oslo calendar week dinners (live DRAFT/APPROVED plans only)
+- `get_current_week_meal_plan` — this Europe/Oslo calendar week's dinners. Any stored plan counts, including proposals
+- `get_week_meal_plan` — dinners for the current, next, or previous Europe/Oslo week, or the week containing `date`. Any stored plan counts, including proposals
 - `list_meal_plans` — plan summaries (excludes open proposals)
 - `get_shopping_list` — full family shopping projection (includes checked items and the whole covering week)
 - `get_active_shopping_list` — unchecked items still due on Handleliste for the saved trip focus
@@ -69,6 +70,8 @@ The tool returns `proposalUrl`. Put that in email as **Se forslaget i Mealplanne
 - `content`: the full findings as plain text. Start with a short planning paragraph. Then one block per store: the store name on its own line, then one offer per line. End with one line for items that have no offer. Separate blocks with a blank line. Do not use HTML or Markdown.
 
 `get_store_offer_briefing` uses the same week default and returns the stored title, subtitle, and content, or an empty result when that week has no briefing.
+
+`get_week_meal_plan` answers which dinners a calendar week has. The server resolves Monday–Sunday in Europe/Oslo. `when` is `current` (default, denne uken), `next` (neste uke), or `previous` (forrige uke). `date` is any `YYYY-MM-DD` in the week the user means, and it wins over `when`. A plan counts whenever its dates overlap that week, including `PROPOSED`, `DRAFT`, and `APPROVED`. Days without a dinner come back empty. `get_current_week_meal_plan` is the same lookup for the current week. Use `get_week_meal_plan` for week questions. `list_meal_plans` still excludes open proposals.
 
 `get_shopping_list` is the full projection. `get_active_shopping_list` is the shorter Handleliste trip: items still to buy for the saved focus (this week, next week, or all open plans). Use that tool when matching flyers to what the family is about to shop. It follows the MCP user's saved Handletur focus.
 

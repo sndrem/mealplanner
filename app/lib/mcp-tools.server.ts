@@ -3,11 +3,16 @@ import { MealType } from "@prisma/client";
 import { db } from "./db.server";
 import { fetchRecipeCover } from "./fetch-recipe-cover.server";
 import { listFamilyFreezerItems } from "./freezer.server";
-import { findMealPlanCoveringDate } from "./meal-plan-for-date.server";
-import { formatDateOnly } from "./meal-plan-dates";
+import { formatDateOnly, parseDateOnly } from "./meal-plan-dates";
+import {
+  findMealPlanCoveringDate,
+  findMealPlanOverlappingWeek,
+} from "./meal-plan-for-date.server";
 import {
   getCalendarWeekBounds,
   getCalendarWeekDates,
+  getNextCalendarWeekBounds,
+  getPreviousCalendarWeekBounds,
 } from "./meal-plan-week";
 import {
   createOrReplaceMealPlanProposal,
@@ -42,6 +47,76 @@ import {
 import { listIngredientCategories } from "./store.server";
 
 const NO_CURRENT_MEAL_PLAN_ID = "__none__";
+const INVALID_MEAL_PLAN_DATE_MESSAGE = "Datoen må være på formen ÅÅÅÅ-MM-DD.";
+
+type McpMealPlanWeekWhen = "current" | "next" | "previous";
+
+type McpDinner = {
+  date: string;
+  description: string | null;
+  freezerLabel: string | null;
+  imageUrl: string | null;
+  note: string | null;
+  recipeId: string | null;
+  title: string | null;
+};
+
+function emptyMcpDinner(date: string): McpDinner {
+  return {
+    date,
+    description: null,
+    freezerLabel: null,
+    imageUrl: null,
+    note: null,
+    recipeId: null,
+    title: null,
+  };
+}
+
+function resolveMcpMealPlanWeek({
+  date,
+  referenceDate = new Date(),
+  when = "current",
+}: {
+  date?: string;
+  referenceDate?: Date;
+  when?: McpMealPlanWeekWhen;
+}) {
+  const trimmedDate = date?.trim() ?? "";
+
+  if (trimmedDate) {
+    if (!parseDateOnly(trimmedDate)) {
+      return {
+        formError: INVALID_MEAL_PLAN_DATE_MESSAGE,
+        ok: false as const,
+      };
+    }
+
+    return {
+      ok: true as const,
+      ...getCalendarWeekBounds(new Date(`${trimmedDate}T12:00:00.000Z`)),
+    };
+  }
+
+  if (when === "next") {
+    return {
+      ok: true as const,
+      ...getNextCalendarWeekBounds(referenceDate),
+    };
+  }
+
+  if (when === "previous") {
+    return {
+      ok: true as const,
+      ...getPreviousCalendarWeekBounds(referenceDate),
+    };
+  }
+
+  return {
+    ok: true as const,
+    ...getCalendarWeekBounds(referenceDate),
+  };
+}
 
 type McpActor = {
   familyId: string;
@@ -164,28 +239,28 @@ export async function listIngredientCategoriesForMcp() {
   };
 }
 
-export async function getCurrentWeekMealPlanForMcp({
+async function loadWeekMealPlanForMcp({
   familyId,
   userId,
-}: McpActor) {
-  const weekBounds = getCalendarWeekBounds();
-  const weekDates = getCalendarWeekDates(weekBounds);
-  const coveringPlan = await findMealPlanCoveringDate({ familyId });
+  weekEnd,
+  weekStart,
+}: McpActor & {
+  weekEnd: string;
+  weekStart: string;
+}) {
+  const weekDates = getCalendarWeekDates({ weekEnd, weekStart });
+  const coveringPlan = await findMealPlanOverlappingWeek({
+    familyId,
+    weekEnd,
+    weekStart,
+  });
 
   if (!coveringPlan) {
     return {
-      dinners: weekDates.map((date) => ({
-        date,
-        description: null,
-        freezerLabel: null,
-        imageUrl: null,
-        note: null,
-        recipeId: null,
-        title: null,
-      })),
+      dinners: weekDates.map(emptyMcpDinner),
       mealPlan: null,
-      weekEnd: weekBounds.weekEnd,
-      weekStart: weekBounds.weekStart,
+      weekEnd,
+      weekStart,
     };
   }
 
@@ -207,22 +282,13 @@ export async function getCurrentWeekMealPlanForMcp({
           note: entry.note,
           recipeId: entry.recipeId,
           title: entry.recipe?.title ?? null,
-        },
+        } satisfies McpDinner,
       ]),
   );
 
   return {
     dinners: weekDates.map(
-      (date) =>
-        dinnerByDate.get(date) ?? {
-          date,
-          description: null,
-          freezerLabel: null,
-          imageUrl: null,
-          note: null,
-          recipeId: null,
-          title: null,
-        },
+      (date) => dinnerByDate.get(date) ?? emptyMcpDinner(date),
     ),
     mealPlan: {
       endDate: formatDateOnly(planning.mealPlan.endDate),
@@ -231,9 +297,45 @@ export async function getCurrentWeekMealPlanForMcp({
       status: planning.mealPlan.status,
       title: planning.mealPlan.title,
     },
-    weekEnd: weekBounds.weekEnd,
-    weekStart: weekBounds.weekStart,
+    weekEnd,
+    weekStart,
   };
+}
+
+export async function getWeekMealPlanForMcp({
+  date,
+  familyId,
+  userId,
+  when,
+}: McpActor & {
+  date?: string;
+  when?: McpMealPlanWeekWhen;
+}) {
+  const week = resolveMcpMealPlanWeek({ date, when });
+
+  if (!week.ok) {
+    return {
+      formError: week.formError,
+      status: "VALIDATION_ERROR" as const,
+    };
+  }
+
+  return loadWeekMealPlanForMcp({
+    familyId,
+    userId,
+    weekEnd: week.weekEnd,
+    weekStart: week.weekStart,
+  });
+}
+
+export async function getCurrentWeekMealPlanForMcp(actor: McpActor) {
+  const data = await getWeekMealPlanForMcp({ ...actor, when: "current" });
+
+  if ("status" in data) {
+    throw new Error(data.formError);
+  }
+
+  return data;
 }
 
 export async function listMealPlansForMcp({ familyId, userId }: McpActor) {

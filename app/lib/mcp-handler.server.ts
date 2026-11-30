@@ -14,6 +14,7 @@ import {
   getRecipeForMcp,
   getShoppingListForMcp,
   getStoreOfferBriefingForMcp,
+  getWeekMealPlanForMcp,
   listFreezerItemsForMcp,
   listIngredientCategoriesForMcp,
   listMealPlansForMcp,
@@ -110,11 +111,54 @@ export const mcpHttpHandler = createMcpHandler(
       "get_current_week_meal_plan",
       {
         description:
-          "Get this week's dinner plan (Europe/Oslo calendar week), including recipe title, description, and image URL.",
+          "Get this week's dinner plan (Europe/Oslo calendar week), including proposals. Includes recipe title, description, and image URL. For another week, use get_week_meal_plan.",
         inputSchema: z.object({}),
       },
       async () => {
         const data = await getCurrentWeekMealPlanForMcp(actor);
+        return jsonResult(
+          data,
+          data.mealPlan
+            ? `Meal plan ${data.mealPlan.title} covers ${data.weekStart}–${data.weekEnd}.`
+            : `No meal plan covers ${data.weekStart}–${data.weekEnd}.`,
+        );
+      },
+    );
+
+    server.registerTool(
+      "get_week_meal_plan",
+      {
+        description:
+          "Get the dinner plan for a Europe/Oslo calendar week (Monday–Sunday). Use when \"next\" for neste uke, \"current\" for denne uken, and \"previous\" for forrige uke. Pass date as YYYY-MM-DD when the user names a day; date wins over when. Any stored plan counts, including proposals. Returns each day's dinner with recipe title, description, and image URL.",
+        inputSchema: z.object({
+          date: z
+            .string()
+            .optional()
+            .describe(
+              "Any YYYY-MM-DD in the week. Wins over when.",
+            ),
+          when: z
+            .enum(["current", "next", "previous"])
+            .optional()
+            .describe(
+              "current (denne uken), next (neste uke), or previous (forrige uke). Defaults to current.",
+            ),
+        }),
+      },
+      async ({ date, when }) => {
+        const data = await getWeekMealPlanForMcp({
+          ...actor,
+          date,
+          when,
+        });
+
+        if ("status" in data) {
+          return {
+            content: [{ text: data.formError, type: "text" as const }],
+            isError: true,
+          };
+        }
+
         return jsonResult(
           data,
           data.mealPlan

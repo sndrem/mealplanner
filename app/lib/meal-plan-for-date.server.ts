@@ -31,6 +31,14 @@ export type MealPlanForDateSummary = {
   title: string;
 };
 
+export type MealPlanOverlappingWeekSummary = {
+  endDate: Date;
+  id: string;
+  startDate: Date;
+  status: "APPROVED" | "DRAFT" | "PROPOSED";
+  title: string;
+};
+
 export type StoreModeTripFocusValue =
   (typeof STORE_MODE_TRIP_FOCUS_VALUES)[number];
 
@@ -67,6 +75,36 @@ export async function findMealPlanCoveringDate({
     ...mealPlan,
     status: toLiveMealPlanStatus(mealPlan.status),
   };
+}
+
+export async function findMealPlanOverlappingWeek({
+  familyId,
+  weekEnd,
+  weekStart,
+}: {
+  familyId: string;
+  weekEnd: string;
+  weekStart: string;
+}): Promise<MealPlanOverlappingWeekSummary | null> {
+  const mealPlan = await db.mealPlan.findFirst({
+    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+    select: mealPlanForDateSelect,
+    where: {
+      familyId,
+      endDate: {
+        gte: new Date(`${weekStart}T00:00:00.000Z`),
+      },
+      startDate: {
+        lte: new Date(`${weekEnd}T00:00:00.000Z`),
+      },
+    },
+  });
+
+  if (!mealPlan) {
+    return null;
+  }
+
+  return mealPlan;
 }
 
 export async function resolveStoreModeAnchorMealPlan({
