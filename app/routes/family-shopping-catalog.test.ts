@@ -17,6 +17,7 @@ vi.mock("../lib/shopping-catalog-write.server", () => {
     addFamilyShoppingCatalogItem: vi.fn(),
     deleteFamilyShoppingCatalogItem: vi.fn(),
     updateFamilyShoppingCatalogItem: vi.fn(),
+    updateFamilyShoppingCatalogItemCategory: vi.fn(),
   };
 });
 
@@ -32,6 +33,7 @@ import {
   addFamilyShoppingCatalogItem,
   deleteFamilyShoppingCatalogItem,
   updateFamilyShoppingCatalogItem,
+  updateFamilyShoppingCatalogItemCategory,
 } from "../lib/shopping-catalog-write.server";
 import { listIngredientCategories } from "../lib/store.server";
 import { action, loader } from "./family-shopping-catalog";
@@ -157,6 +159,9 @@ describe("family shopping catalog route", () => {
     });
 
     expect(response).toBeInstanceOf(Response);
+    expect((response as Response).headers.get("Location")).toBe(
+      "/families/family-1/shopping-catalog?notice=catalog-item-updated",
+    );
     expect(updateFamilyShoppingCatalogItem).toHaveBeenCalledWith({
       catalogItemId: "catalog-1",
       familyId: "family-1",
@@ -195,6 +200,101 @@ describe("family shopping catalog route", () => {
       catalogItemId: "catalog-1",
       familyId: "family-1",
       userId: "user-1",
+    });
+  });
+
+  it("keeps the category filter when a catalog item is updated", async () => {
+    vi.mocked(requireUser).mockResolvedValue(mockUser);
+    vi.mocked(updateFamilyShoppingCatalogItem).mockResolvedValue({
+      status: "UPDATED",
+    });
+
+    const formData = new FormData();
+    formData.set("intent", "update-catalog-item");
+    formData.set("catalogItemId", "catalog-1");
+    formData.set("name", "Tørkerull");
+    formData.set("quantity", "1 pk");
+    formData.set("categoryId", "category-other");
+
+    const response = await action({
+      params: {
+        familyId: "family-1",
+      },
+      request: buildRequest(
+        "http://localhost/families/family-1/shopping-catalog?category=category-other",
+        formData,
+      ),
+    });
+
+    expect(response).toBeInstanceOf(Response);
+    expect((response as Response).headers.get("Location")).toBe(
+      "/families/family-1/shopping-catalog?notice=catalog-item-updated&category=category-other",
+    );
+  });
+
+  it("saves a category change without redirecting", async () => {
+    vi.mocked(requireUser).mockResolvedValue(mockUser);
+    vi.mocked(updateFamilyShoppingCatalogItemCategory).mockResolvedValue({
+      status: "UPDATED",
+    });
+
+    const formData = new FormData();
+    formData.set("intent", "update-catalog-category");
+    formData.set("catalogItemId", "catalog-1");
+    formData.set("categoryId", "category-dairy");
+
+    const result = await action({
+      params: {
+        familyId: "family-1",
+      },
+      request: buildRequest(
+        "http://localhost/families/family-1/shopping-catalog?category=category-other",
+        formData,
+      ),
+    });
+
+    expect(result).toEqual({
+      intent: "update-catalog-category",
+      targetCatalogItemId: "catalog-1",
+    });
+    expect(updateFamilyShoppingCatalogItemCategory).toHaveBeenCalledWith({
+      catalogItemId: "catalog-1",
+      categoryId: "category-dairy",
+      familyId: "family-1",
+      userId: "user-1",
+    });
+  });
+
+  it("returns a category error when the placement is invalid", async () => {
+    vi.mocked(requireUser).mockResolvedValue(mockUser);
+    vi.mocked(updateFamilyShoppingCatalogItemCategory).mockResolvedValue({
+      fieldErrors: {
+        categoryId: "Velg en gyldig kategori.",
+      },
+      status: "VALIDATION_ERROR",
+    });
+
+    const formData = new FormData();
+    formData.set("intent", "update-catalog-category");
+    formData.set("catalogItemId", "catalog-1");
+    formData.set("categoryId", "missing");
+
+    const result = await action({
+      params: {
+        familyId: "family-1",
+      },
+      request: buildRequest(
+        "http://localhost/families/family-1/shopping-catalog",
+        formData,
+      ),
+    });
+
+    expect(result).toEqual({
+      intent: "update-catalog-category",
+      targetCatalogItemId: "catalog-1",
+      updateFieldErrors: {
+        categoryId: "Velg en gyldig kategori.",
+      },
     });
   });
 });

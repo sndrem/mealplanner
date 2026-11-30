@@ -1,4 +1,12 @@
-import { Form, Link, useNavigation } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Form,
+  Link,
+  redirect,
+  useFetcher,
+  useNavigation,
+  useSearchParams,
+} from "react-router";
 
 import {
   FamilyFormErrorBanner,
@@ -14,6 +22,7 @@ import {
   addFamilyShoppingCatalogItem,
   deleteFamilyShoppingCatalogItem,
   updateFamilyShoppingCatalogItem,
+  updateFamilyShoppingCatalogItemCategory,
   type FamilyShoppingCatalogItemFieldErrors,
   type FamilyShoppingCatalogItemValues,
 } from "../lib/shopping-catalog-write.server";
@@ -29,9 +38,12 @@ type CatalogNotice =
   | "catalog-item-removed"
   | "catalog-item-updated";
 
+const CATALOG_CATEGORY_FILTER_PARAM = "category";
+
 type CatalogIntent =
   | "add-catalog-item"
   | "remove-catalog-item"
+  | "update-catalog-category"
   | "update-catalog-item";
 
 interface CatalogActionData {
@@ -48,6 +60,10 @@ interface FamilyShoppingCatalogRouteProps {
   actionData?: CatalogActionData;
   loaderData: Awaited<ReturnType<typeof loader>>;
 }
+
+type ShoppingCatalogLoaderData = Awaited<ReturnType<typeof loader>>;
+type ShoppingCatalogItem = ShoppingCatalogLoaderData["catalogItems"][number];
+type ShoppingCatalogCategory = ShoppingCatalogLoaderData["categories"][number];
 
 export const meta = familyPageMeta(
   "Handlevarer | Mealplanner",
@@ -142,6 +158,45 @@ export async function action({ params, request }: FamilyRouteArgs) {
     });
   }
 
+  if (intent === "update-catalog-category") {
+    const catalogItemId = String(formData.get("catalogItemId") ?? "").trim();
+
+    if (!catalogItemId) {
+      return {
+        formError: "Fant ikke varen som skulle oppdateres.",
+        intent,
+      } satisfies CatalogActionData;
+    }
+
+    const result = await updateFamilyShoppingCatalogItemCategory({
+      catalogItemId,
+      categoryId: String(formData.get("categoryId") ?? ""),
+      familyId,
+      userId: user.id,
+    });
+
+    if (result.status === "NOT_FOUND") {
+      return {
+        formError: "Fant ikke varen som skulle oppdateres.",
+        intent,
+        targetCatalogItemId: catalogItemId,
+      } satisfies CatalogActionData;
+    }
+
+    if (result.status === "VALIDATION_ERROR") {
+      return {
+        intent,
+        targetCatalogItemId: catalogItemId,
+        updateFieldErrors: result.fieldErrors,
+      } satisfies CatalogActionData;
+    }
+
+    return {
+      intent,
+      targetCatalogItemId: catalogItemId,
+    } satisfies CatalogActionData;
+  }
+
   if (intent === "remove-catalog-item") {
     const catalogItemId = String(formData.get("catalogItemId") ?? "").trim();
 
@@ -183,6 +238,35 @@ export default function FamilyShoppingCatalogRoute({
   loaderData,
 }: FamilyShoppingCatalogRouteProps) {
   const navigation = useNavigation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [pendingCategoryByItemId, setPendingCategoryByItemId] = useState<
+    Record<string, string>
+  >({});
+  const setPendingCategory = useCallback(
+    (catalogItemId: string, categoryId: string | null) => {
+      setPendingCategoryByItemId((current) => {
+        if (!categoryId) {
+          if (!(catalogItemId in current)) {
+            return current;
+          }
+
+          const next = { ...current };
+          delete next[catalogItemId];
+          return next;
+        }
+
+        if (current[catalogItemId] === categoryId) {
+          return current;
+        }
+
+        return {
+          ...current,
+          [catalogItemId]: categoryId,
+        };
+      });
+    },
+    [],
+  );
   const noticeContent = loaderData.notice
     ? getCatalogNoticeContent(loaderData.notice)
     : null;
@@ -266,6 +350,48 @@ export default function FamilyShoppingCatalogRoute({
 
     return loaderData.catalogItems;
   })();
+  const displayCatalogItemsWithPendingCategory = displayCatalogItems.map(
+    (item) => {
+      const pendingCategoryId = pendingCategoryByItemId[item.id];
+
+      if (!pendingCategoryId) {
+        return item;
+      }
+
+      const category =
+        loaderData.categories.find((entry) => entry.id === pendingCategoryId) ??
+        null;
+
+      if (!category) {
+        return item;
+      }
+
+      return {
+        ...item,
+        defaultCategory: {
+          displayName: category.displayName,
+          id: category.id,
+        },
+        defaultCategoryId: category.id,
+      };
+    },
+  );
+  const selectedCategoryId =
+    searchParams.get(CATALOG_CATEGORY_FILTER_PARAM)?.trim() ?? "";
+  const selectedCategory =
+    loaderData.categories.find((category) => category.id === selectedCategoryId) ??
+    null;
+  const visibleCatalogItems = selectedCategory
+    ? displayCatalogItemsWithPendingCategory.filter(
+        (item) => item.defaultCategoryId === selectedCategory.id,
+      )
+    : displayCatalogItemsWithPendingCategory;
+  const visibleCatalogItemIds = new Set(
+    visibleCatalogItems.map((item) => item.id),
+  );
+  const savedCategoryByItemId = new Map(
+    loaderData.catalogItems.map((item) => [item.id, item.defaultCategoryId]),
+  );
 
   return (
     <main className="min-h-screen bg-page px-4 py-12 text-ink">
@@ -322,7 +448,7 @@ export default function FamilyShoppingCatalogRoute({
             <label className="block text-sm font-medium text-muted sm:col-span-2">
               Navn
               <input
-                className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
+                className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
                 defaultValue={addValues.name}
                 name="name"
                 placeholder="For eksempel tørkerull"
@@ -337,7 +463,7 @@ export default function FamilyShoppingCatalogRoute({
             <label className="block text-sm font-medium text-muted">
               Standardmengde
               <input
-                className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
+                className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
                 defaultValue={addValues.quantity}
                 name="quantity"
                 placeholder="For eksempel 1 pk"
@@ -347,7 +473,7 @@ export default function FamilyShoppingCatalogRoute({
             <label className="block text-sm font-medium text-muted">
               Kategori
               <select
-                className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
+                className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
                 defaultValue={addValues.categoryId}
                 name="categoryId"
               >
@@ -386,132 +512,79 @@ export default function FamilyShoppingCatalogRoute({
               Familiens handlevarer
             </h2>
             <p className="text-sm leading-6 text-muted">
-              {displayCatalogItems.length === 0
-                ? "Ingen handlevarer er registrert ennå. De opprettes også automatisk når dere skriver inn et nytt navn i handlelisten."
-                : `${displayCatalogItems.length} handlevarer er registrert.`}
+              {getCatalogListSummary({
+                categoryName: selectedCategory?.displayName ?? null,
+                totalCount: displayCatalogItemsWithPendingCategory.length,
+                visibleCount: visibleCatalogItems.length,
+              })}
             </p>
           </div>
 
-          {displayCatalogItems.length > 0 ? (
-            <ul className="mt-6 grid gap-4">
-              {displayCatalogItems.map((item) => {
-                const isUpdating =
-                  navigation.state !== "idle" &&
-                  pendingIntent === "update-catalog-item" &&
-                  pendingCatalogItemId === item.id;
-                const isRemoving =
-                  navigation.state !== "idle" &&
-                  pendingIntent === "remove-catalog-item" &&
-                  pendingCatalogItemId === item.id;
-                const updateValues =
-                  actionData?.intent === "update-catalog-item" &&
-                  actionData.targetCatalogItemId === item.id &&
-                  actionData.updateValues
-                    ? actionData.updateValues
-                    : {
-                        categoryId: item.defaultCategoryId,
-                        name: item.displayName,
-                        quantity: item.defaultQuantity ?? "",
-                      };
-                const updateFieldErrors =
-                  actionData?.intent === "update-catalog-item" &&
-                  actionData.targetCatalogItemId === item.id
-                    ? actionData.updateFieldErrors
-                    : undefined;
+          {displayCatalogItemsWithPendingCategory.length > 0 ? (
+            <label className="mt-6 block max-w-sm text-sm font-medium text-muted">
+              Filtrer på kategori
+              <select
+                className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
+                onChange={(event) => {
+                  const next = new URLSearchParams(searchParams);
+                  next.delete("notice");
+                  const categoryId = event.currentTarget.value;
 
-                return (
-                  <li
-                    key={item.id}
-                    className="rounded-[24px] border border-line bg-page p-5"
-                  >
-                    <Form className="grid gap-4" method="post">
-                      <input
-                        name="intent"
-                        type="hidden"
-                        value="update-catalog-item"
-                      />
-                      <input
-                        name="catalogItemId"
-                        type="hidden"
-                        value={item.id}
-                      />
-                      <label className="block text-sm font-medium text-muted">
-                        Navn
-                        <input
-                          className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
-                          defaultValue={updateValues.name}
-                          name="name"
-                          type="text"
-                        />
-                      </label>
-                      {updateFieldErrors?.name ? (
-                        <p className="text-sm text-rose-600">
-                          {updateFieldErrors.name}
-                        </p>
-                      ) : null}
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <label className="block text-sm font-medium text-muted">
-                          Standardmengde
-                          <input
-                            className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
-                            defaultValue={updateValues.quantity}
-                            name="quantity"
-                            type="text"
-                          />
-                        </label>
-                        <label className="block text-sm font-medium text-muted">
-                          Kategori
-                          <select
-                            className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
-                            defaultValue={updateValues.categoryId}
-                            name="categoryId"
-                          >
-                            <option value="">Velg kategori</option>
-                            {loaderData.categories.map((category) => (
-                              <option key={category.id} value={category.id}>
-                                {category.displayName}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-                      {updateFieldErrors?.categoryId ? (
-                        <p className="text-sm text-rose-600">
-                          {updateFieldErrors.categoryId}
-                        </p>
-                      ) : null}
-                      <div className="flex flex-wrap gap-3">
-                        <button
-                          className="rounded-2xl border border-line bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
-                          disabled={isUpdating || isRemoving}
-                          type="submit"
-                        >
-                          {isUpdating ? "Lagrer..." : "Lagre endringer"}
-                        </button>
-                      </div>
-                    </Form>
-                    <Form className="mt-3" method="post">
-                      <input
-                        name="intent"
-                        type="hidden"
-                        value="remove-catalog-item"
-                      />
-                      <input
-                        name="catalogItemId"
-                        type="hidden"
-                        value={item.id}
-                      />
-                      <button
-                        className="rounded-xl border border-rose-200 px-4 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
-                        disabled={isUpdating || isRemoving}
-                        type="submit"
-                      >
-                        {isRemoving ? "Fjerner..." : "Fjern"}
-                      </button>
-                    </Form>
-                  </li>
-                );
-              })}
+                  if (categoryId) {
+                    next.set(CATALOG_CATEGORY_FILTER_PARAM, categoryId);
+                  } else {
+                    next.delete(CATALOG_CATEGORY_FILTER_PARAM);
+                  }
+
+                  setSearchParams(next, {
+                    preventScrollReset: true,
+                    replace: true,
+                  });
+                }}
+                value={selectedCategory?.id ?? ""}
+              >
+                <option value="">Alle kategorier</option>
+                {loaderData.categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.displayName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          {displayCatalogItemsWithPendingCategory.length > 0 ? (
+            <ul
+              className={
+                visibleCatalogItems.length > 0 ? "mt-6 grid gap-4" : "hidden"
+              }
+            >
+              {displayCatalogItemsWithPendingCategory.map((item) => (
+                <CatalogItemCard
+                  actionData={actionData}
+                  categories={loaderData.categories}
+                  hidden={
+                    selectedCategory != null &&
+                    !visibleCatalogItemIds.has(item.id)
+                  }
+                  isRemoving={
+                    navigation.state !== "idle" &&
+                    pendingIntent === "remove-catalog-item" &&
+                    pendingCatalogItemId === item.id
+                  }
+                  isUpdating={
+                    navigation.state !== "idle" &&
+                    pendingIntent === "update-catalog-item" &&
+                    pendingCatalogItemId === item.id
+                  }
+                  item={item}
+                  key={item.id}
+                  onPendingCategory={setPendingCategory}
+                  savedCategoryId={
+                    savedCategoryByItemId.get(item.id) ?? item.defaultCategoryId
+                  }
+                />
+              ))}
             </ul>
           ) : null}
         </section>
@@ -526,6 +599,218 @@ export function ErrorBoundary({ error }: { error: unknown }) {
       error={error}
       fallbackMessage="Noe gikk galt under lasting av handlevarene."
     />
+  );
+}
+
+function CatalogItemCard({
+  actionData,
+  categories,
+  hidden,
+  isRemoving,
+  isUpdating,
+  item,
+  onPendingCategory,
+  savedCategoryId,
+}: {
+  actionData?: CatalogActionData;
+  categories: ShoppingCatalogCategory[];
+  hidden: boolean;
+  isRemoving: boolean;
+  isUpdating: boolean;
+  item: ShoppingCatalogItem;
+  onPendingCategory: (catalogItemId: string, categoryId: string | null) => void;
+  savedCategoryId: string;
+}) {
+  const categoryFetcher = useFetcher<CatalogActionData>();
+  const submittedCategoryIdRef = useRef<string | null>(null);
+  const wasSavingCategoryRef = useRef(false);
+  const isSavingCategory = categoryFetcher.state !== "idle";
+  const updateValues =
+    actionData?.intent === "update-catalog-item" &&
+    actionData.targetCatalogItemId === item.id &&
+    actionData.updateValues
+      ? actionData.updateValues
+      : {
+          categoryId: item.defaultCategoryId,
+          name: item.displayName,
+          quantity: item.defaultQuantity ?? "",
+        };
+  const updateFieldErrors =
+    actionData?.intent === "update-catalog-item" &&
+    actionData.targetCatalogItemId === item.id
+      ? actionData.updateFieldErrors
+      : undefined;
+  const categorySaveError =
+    categoryFetcher.state === "idle" &&
+    categoryFetcher.data?.intent === "update-catalog-category" &&
+    categoryFetcher.data.targetCatalogItemId === item.id
+      ? categoryFetcher.data.updateFieldErrors?.categoryId ??
+        categoryFetcher.data.formError
+      : undefined;
+  const categoryError = updateFieldErrors?.categoryId ?? categorySaveError;
+
+  useEffect(() => {
+    if (categoryFetcher.state === "idle") {
+      return;
+    }
+
+    wasSavingCategoryRef.current = true;
+    const categoryId = String(
+      categoryFetcher.formData?.get("categoryId") ?? "",
+    ).trim();
+
+    if (categoryId) {
+      onPendingCategory(item.id, categoryId);
+    }
+  }, [
+    categoryFetcher.formData,
+    categoryFetcher.state,
+    item.id,
+    onPendingCategory,
+  ]);
+
+  useEffect(() => {
+    if (categoryFetcher.state !== "idle" || !wasSavingCategoryRef.current) {
+      return;
+    }
+
+    wasSavingCategoryRef.current = false;
+
+    if (!categorySaveError) {
+      return;
+    }
+
+    submittedCategoryIdRef.current = null;
+    onPendingCategory(item.id, null);
+  }, [
+    categoryFetcher.state,
+    categorySaveError,
+    item.id,
+    onPendingCategory,
+  ]);
+
+  useEffect(() => {
+    const submittedCategoryId = submittedCategoryIdRef.current;
+
+    if (
+      !submittedCategoryId ||
+      categoryFetcher.state !== "idle" ||
+      savedCategoryId !== submittedCategoryId
+    ) {
+      return;
+    }
+
+    submittedCategoryIdRef.current = null;
+    onPendingCategory(item.id, null);
+  }, [
+    categoryFetcher.state,
+    item.id,
+    onPendingCategory,
+    savedCategoryId,
+  ]);
+
+  return (
+    <li
+      className="rounded-[24px] border border-line bg-page p-5"
+      hidden={hidden}
+    >
+      <Form className="grid gap-4" method="post">
+        <input name="intent" type="hidden" value="update-catalog-item" />
+        <input name="catalogItemId" type="hidden" value={item.id} />
+        <label className="block text-sm font-medium text-muted">
+          Navn
+          <input
+            className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
+            defaultValue={updateValues.name}
+            name="name"
+            type="text"
+          />
+        </label>
+        {updateFieldErrors?.name ? (
+          <p className="text-sm text-rose-600">{updateFieldErrors.name}</p>
+        ) : null}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block text-sm font-medium text-muted">
+            Standardmengde
+            <input
+              className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
+              defaultValue={updateValues.quantity}
+              name="quantity"
+              type="text"
+            />
+          </label>
+          <label className="block text-sm font-medium text-muted">
+            Kategori
+            <select
+              aria-busy={isSavingCategory}
+              aria-label={`Kategori for ${item.displayName}`}
+              className="mt-2 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-base text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
+              defaultValue={updateValues.categoryId}
+              disabled={isSavingCategory || isUpdating || isRemoving}
+              key={`${updateValues.categoryId}:${categoryError ?? ""}`}
+              name="categoryId"
+              onChange={(event) => {
+                const nextCategoryId = event.currentTarget.value;
+
+                if (
+                  nextCategoryId === updateValues.categoryId ||
+                  isSavingCategory ||
+                  isUpdating ||
+                  isRemoving
+                ) {
+                  return;
+                }
+
+                submittedCategoryIdRef.current = nextCategoryId;
+
+                if (nextCategoryId) {
+                  onPendingCategory(item.id, nextCategoryId);
+                }
+
+                void categoryFetcher.submit(
+                  {
+                    catalogItemId: item.id,
+                    categoryId: nextCategoryId,
+                    intent: "update-catalog-category",
+                  },
+                  { method: "post" },
+                );
+              }}
+            >
+              <option value="">Velg kategori</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.displayName}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {categoryError ? (
+          <p className="text-sm text-rose-600">{categoryError}</p>
+        ) : null}
+        <div className="flex flex-wrap gap-3">
+          <button
+            className="rounded-2xl border border-line bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={isUpdating || isRemoving || isSavingCategory}
+            type="submit"
+          >
+            {isUpdating ? "Lagrer..." : "Lagre endringer"}
+          </button>
+        </div>
+      </Form>
+      <Form className="mt-3" method="post">
+        <input name="intent" type="hidden" value="remove-catalog-item" />
+        <input name="catalogItemId" type="hidden" value={item.id} />
+        <button
+          className="rounded-xl border border-rose-200 px-4 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+          disabled={isUpdating || isRemoving || isSavingCategory}
+          type="submit"
+        >
+          {isRemoving ? "Fjerner..." : "Fjern"}
+        </button>
+      </Form>
+    </li>
   );
 }
 
@@ -573,6 +858,34 @@ function getCatalogNoticeContent(notice: CatalogNotice) {
   }
 }
 
+function getCatalogListSummary({
+  categoryName,
+  totalCount,
+  visibleCount,
+}: {
+  categoryName: string | null;
+  totalCount: number;
+  visibleCount: number;
+}) {
+  if (totalCount === 0) {
+    return "Ingen handlevarer er registrert ennå. De opprettes også automatisk når dere skriver inn et nytt navn i handlelisten.";
+  }
+
+  if (!categoryName) {
+    return `${catalogItemCountLabel(totalCount)} er registrert.`;
+  }
+
+  if (visibleCount === 0) {
+    return `Ingen handlevarer i ${categoryName}.`;
+  }
+
+  return `${catalogItemCountLabel(visibleCount)} i ${categoryName}.`;
+}
+
+function catalogItemCountLabel(count: number) {
+  return count === 1 ? "1 handlevare" : `${count} handlevarer`;
+}
+
 function buildCatalogRedirect({
   familyId,
   notice,
@@ -582,8 +895,16 @@ function buildCatalogRedirect({
   notice: CatalogNotice;
   request: Request;
 }) {
-  const url = new URL(`/families/${familyId}/shopping-catalog`, request.url);
-  url.searchParams.set("notice", notice);
+  const currentUrl = new URL(request.url);
+  const searchParams = new URLSearchParams();
+  searchParams.set("notice", notice);
+  const categoryId = currentUrl.searchParams.get(CATALOG_CATEGORY_FILTER_PARAM);
 
-  return Response.redirect(url, 302);
+  if (categoryId) {
+    searchParams.set(CATALOG_CATEGORY_FILTER_PARAM, categoryId);
+  }
+
+  return redirect(
+    `/families/${familyId}/shopping-catalog?${searchParams.toString()}`,
+  );
 }
