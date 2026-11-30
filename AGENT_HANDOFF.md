@@ -2,33 +2,34 @@
 
 ## Current Objective
 
-MCP can answer which dinners a Europe/Oslo calendar week has, including proposals. Status does not decide whether a week counts.
+Handlevarer can be filtered by category, and changing a catalog item's category saves immediately.
 
 ## Completed
 
-- `get_week_meal_plan` accepts `when` (`current`, `next`, `previous`) or a `date` (`YYYY-MM-DD`). The server resolves Monday–Sunday. `date` wins over `when`. An invalid date is a tool error.
-- Any family plan whose dates overlap that week is returned, including `PROPOSED`. If several overlap, the newest `updatedAt` wins. Days without a dinner are empty.
-- `get_current_week_meal_plan` uses the same lookup for the current week. Shopping and store mode still use live `DRAFT` / `APPROVED` plans only. `list_meal_plans` still hides proposals.
+- The Handlevarer list has a **Filtrer på kategori** control. The choice is stored as `?category=` and kept across add, update, and remove redirects.
+- Changing **Kategori** on an item posts `update-catalog-category` at once and updates only `defaultCategoryId`. Name and quantity still use **Lagre endringer**.
+- A filtered-out item stays mounted but hidden so an in-flight category save is not dropped. The list count follows the visible category.
 
 ## Files To Read First
 
-- `app/lib/mcp-handler.server.ts` — `get_week_meal_plan` tool
-- `app/lib/mcp-tools.server.ts` — week resolution and dinner payload
-- `app/lib/meal-plan-for-date.server.ts` — overlap lookup without a status filter
-- `docs/mcp.md` — client-facing tool notes
+- `app/routes/family-shopping-catalog.tsx` — filter, optimistic category overlay, and `CatalogItemCard`
+- `app/lib/shopping-catalog-write.server.ts` — `updateFamilyShoppingCatalogItemCategory`
+- `app/routes/family-shopping-catalog-page.test.tsx` — filter and immediate-save behavior
 
 ## Validation
 
-- `npx vitest run app/lib/meal-plan-for-date.server.test.ts app/lib/meal-plan-week.test.ts app/lib/mcp-tools.server.test.ts` — 75 tests passed
-- Lint diagnostics on the edited files were clean
-- `npm run lint`, `npm run typecheck`, and a full `npm run test:run` were not run
+- `npx vitest run app/routes/family-shopping-catalog.test.ts app/routes/family-shopping-catalog-page.test.tsx app/lib/shopping-catalog-write.server.test.ts` — 20 tests passed
+- `npx eslint` on the edited catalog files — clean
+- `npx tsc --noEmit --pretty false --incremental false` — passed
+- `npm run lint` and a full `npm run test:run` were not run
+- The dev server was opened at `http://localhost:5174/`, but the browser was logged out, so the signed-in catalogue was not clicked through
 
 ## Open Items
 
 - `temp-delete-later/` is untracked and stays out of the commit.
-- Local `main` was already 7 commits ahead of `origin/main` before this commit. Pushing publishes those too.
-- A signed-in MCP call against a proposal week was not run.
+- Local `main` was already 9 commits ahead of `origin/main` before this commit. Pushing publishes those too.
+- Confirm on a signed-in Handlevarer page that choosing Annet hides other items and that a category change sticks without **Lagre endringer**.
 
 ## Next Step
 
-Call `get_week_meal_plan` with `when: "next"` against a family that has a proposal for next week and confirm the dinners come back.
+Open Handlevarer while signed in, filter to Annet, change one item's category, and confirm it leaves the filtered list and stays changed after reload.

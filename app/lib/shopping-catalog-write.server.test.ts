@@ -34,6 +34,7 @@ import {
   addFamilyShoppingCatalogItem,
   deleteFamilyShoppingCatalogItem,
   updateFamilyShoppingCatalogItem,
+  updateFamilyShoppingCatalogItemCategory,
   upsertFamilyShoppingCatalogItem,
   upsertFamilyShoppingCatalogItemFromQuickAdd,
 } from "./shopping-catalog-write.server";
@@ -217,6 +218,47 @@ describe("shopping-catalog-write.server", () => {
         id: "catalog-1",
       },
     });
+  });
+
+  it("updates only the catalog item category", async () => {
+    dbMock.familyShoppingCatalogItem.updateMany.mockResolvedValue({ count: 1 });
+
+    const result = await updateFamilyShoppingCatalogItemCategory({
+      catalogItemId: "catalog-1",
+      categoryId: " category-dairy ",
+      familyId: "family-1",
+      userId: "user-1",
+    });
+
+    expect(result).toEqual({ status: "UPDATED" });
+    expect(dbMock.familyShoppingCatalogItem.updateMany).toHaveBeenCalledWith({
+      data: {
+        defaultCategoryId: "category-dairy",
+      },
+      where: {
+        familyId: "family-1",
+        id: "catalog-1",
+      },
+    });
+  });
+
+  it("rejects a missing category without changing the catalog item", async () => {
+    dbMock.ingredientCategory.findUnique.mockResolvedValue(null);
+
+    const result = await updateFamilyShoppingCatalogItemCategory({
+      catalogItemId: "catalog-1",
+      categoryId: "missing",
+      familyId: "family-1",
+      userId: "user-1",
+    });
+
+    expect(result).toEqual({
+      fieldErrors: {
+        categoryId: "Velg en gyldig kategori.",
+      },
+      status: "VALIDATION_ERROR",
+    });
+    expect(dbMock.familyShoppingCatalogItem.updateMany).not.toHaveBeenCalled();
   });
 
   it("deletes a catalog item", async () => {

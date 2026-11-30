@@ -219,6 +219,72 @@ export async function updateFamilyShoppingCatalogItem({
   };
 }
 
+export async function updateFamilyShoppingCatalogItemCategory({
+  catalogItemId,
+  categoryId,
+  familyId,
+  userId,
+}: {
+  catalogItemId: string;
+  categoryId: string;
+  familyId: string;
+  userId: string;
+}) {
+  await requireFamilyMembership({
+    familyId,
+    userId,
+  });
+
+  const trimmedCategoryId = categoryId.trim();
+
+  if (!trimmedCategoryId) {
+    return {
+      fieldErrors: {
+        categoryId: "Velg en kategori.",
+      },
+      status: "VALIDATION_ERROR" as const,
+    };
+  }
+
+  const category = await db.ingredientCategory.findUnique({
+    select: {
+      id: true,
+    },
+    where: {
+      id: trimmedCategoryId,
+    },
+  });
+
+  if (!category) {
+    return {
+      fieldErrors: {
+        categoryId: "Velg en gyldig kategori.",
+      },
+      status: "VALIDATION_ERROR" as const,
+    };
+  }
+
+  const updated = await db.familyShoppingCatalogItem.updateMany({
+    data: {
+      defaultCategoryId: trimmedCategoryId,
+    },
+    where: {
+      familyId,
+      id: catalogItemId,
+    },
+  });
+
+  if (updated.count === 0) {
+    return {
+      status: "NOT_FOUND" as const,
+    };
+  }
+
+  return {
+    status: "UPDATED" as const,
+  };
+}
+
 export async function deleteFamilyShoppingCatalogItem({
   catalogItemId,
   familyId,
