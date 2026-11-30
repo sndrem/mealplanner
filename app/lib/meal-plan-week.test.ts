@@ -9,6 +9,7 @@ import {
   getIsoWeekNumber,
   getMealPlanTimeStatus,
   getNextCalendarWeekBounds,
+  getPreviousCalendarWeekBounds,
   isMealPlanPast,
   partitionMealPlansByTimeStatus,
   resolveAutoMealPlanTitle,
@@ -38,6 +39,20 @@ describe("getNextCalendarWeekBounds", () => {
     expect(bounds).toEqual({
       weekEnd: "2026-06-14",
       weekStart: "2026-06-08",
+    });
+  });
+});
+
+describe("getPreviousCalendarWeekBounds", () => {
+  it("returns the Monday through Sunday before the current Oslo week", () => {
+    const bounds = getPreviousCalendarWeekBounds(
+      new Date("2026-06-04T12:00:00.000Z"),
+      "Europe/Oslo",
+    );
+
+    expect(bounds).toEqual({
+      weekEnd: "2026-05-31",
+      weekStart: "2026-05-25",
     });
   });
 });

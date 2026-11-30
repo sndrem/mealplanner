@@ -143,6 +143,18 @@ export function getNextCalendarWeekBounds(
   };
 }
 
+export function getPreviousCalendarWeekBounds(
+  referenceDate = new Date(),
+  timeZone = "Europe/Oslo",
+): CalendarWeekBounds {
+  const currentWeek = getCalendarWeekBounds(referenceDate, timeZone);
+
+  return {
+    weekEnd: addDaysToDateOnly(currentWeek.weekEnd, -7),
+    weekStart: addDaysToDateOnly(currentWeek.weekStart, -7),
+  };
+}
+
 export function getIsoWeekNumber(dateOnly: string) {
   const date = new Date(`${dateOnly}T00:00:00.000Z`);
   const day = date.getUTCDay() || 7;

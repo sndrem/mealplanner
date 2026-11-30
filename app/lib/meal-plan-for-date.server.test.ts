@@ -14,6 +14,7 @@ vi.mock("./db.server", () => ({
 
 import {
   findMealPlanCoveringDate,
+  findMealPlanOverlappingWeek,
   resolveEffectiveStoreModeTripFocus,
   resolveStoreModeAnchorMealPlan,
   resolveStoreModeNextMealPlan,
@@ -67,6 +68,67 @@ describe("findMealPlanCoveringDate", () => {
     });
 
     expect(result).toBeNull();
+  });
+});
+
+describe("findMealPlanOverlappingWeek", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("returns any overlapping plan, including proposals", async () => {
+    dbMock.mealPlan.findFirst.mockResolvedValue({
+      endDate: new Date("2026-05-24T00:00:00.000Z"),
+      id: "meal-plan-proposed",
+      startDate: new Date("2026-05-18T00:00:00.000Z"),
+      status: "PROPOSED",
+      title: "Uke 21",
+    });
+
+    const result = await findMealPlanOverlappingWeek({
+      familyId: "family-1",
+      weekEnd: "2026-05-24",
+      weekStart: "2026-05-18",
+    });
+
+    expect(result).toEqual({
+      endDate: new Date("2026-05-24T00:00:00.000Z"),
+      id: "meal-plan-proposed",
+      startDate: new Date("2026-05-18T00:00:00.000Z"),
+      status: "PROPOSED",
+      title: "Uke 21",
+    });
+    expect(dbMock.mealPlan.findFirst).toHaveBeenCalledWith({
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      select: {
+        endDate: true,
+        id: true,
+        startDate: true,
+        status: true,
+        title: true,
+      },
+      where: {
+        endDate: {
+          gte: new Date("2026-05-18T00:00:00.000Z"),
+        },
+        familyId: "family-1",
+        startDate: {
+          lte: new Date("2026-05-24T00:00:00.000Z"),
+        },
+      },
+    });
+  });
+
+  it("returns null when no plan overlaps the week", async () => {
+    dbMock.mealPlan.findFirst.mockResolvedValue(null);
+
+    await expect(
+      findMealPlanOverlappingWeek({
+        familyId: "family-1",
+        weekEnd: "2026-05-24",
+        weekStart: "2026-05-18",
+      }),
+    ).resolves.toBeNull();
   });
 });
 
