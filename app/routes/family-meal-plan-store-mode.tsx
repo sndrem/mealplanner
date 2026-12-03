@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   Link,
   redirect,
@@ -25,6 +25,7 @@ import {
 } from "../lib/meal-plan-week";
 import { requireFamilyId } from "../lib/require-family-id";
 import { listShoppingCheckHistoryForStoreMode } from "../lib/shopping-check-history.server";
+import { applyOptimisticStockOptIn } from "../lib/shopping-list-client";
 import { serializeProjectedShoppingItem } from "../lib/shopping-serialize";
 import { getFamilyStoreModeData } from "../lib/shopping.server";
 import {
@@ -57,6 +58,7 @@ import {
 } from "../lib/store-mode-theme";
 import { listIngredientCategories } from "../lib/store.server";
 import { useDebouncedRevalidate } from "../lib/use-debounced-revalidate";
+import { useOptimisticStockOptIn } from "../lib/use-optimistic-stock-opt-in";
 import { useStoreModeDueList } from "../lib/use-store-mode-due-list";
 import { useStoreModePreferences } from "../lib/use-store-mode-preferences";
 import { useStoreModeShoppingView } from "../lib/use-store-mode-shopping-view";
@@ -193,6 +195,25 @@ export default function FamilyMealPlanStoreModeRoute({
     quantityFetcher,
     scheduleRevalidate,
   });
+  const stockOptIn = useOptimisticStockOptIn({
+    actionData,
+    navigation,
+    revalidate: revalidator.revalidate,
+    stockIngredients: loaderData.stockIngredientsForStoreMode,
+  });
+  const stockOptInView = useMemo(
+    () =>
+      applyOptimisticStockOptIn({
+        optedInSourceKeys: stockOptIn.optedInSourceKeys,
+        sections: dueList.dueSectionGroups,
+        stockIngredients: loaderData.stockIngredientsForStoreMode,
+      }),
+    [
+      dueList.dueSectionGroups,
+      loaderData.stockIngredientsForStoreMode,
+      stockOptIn.optedInSourceKeys,
+    ],
+  );
   const preferences = useStoreModePreferences({
     familyId: loaderData.family.id,
     initialSinkFinishedSections: loaderData.sinkFinishedSections,
@@ -210,7 +231,7 @@ export default function FamilyMealPlanStoreModeRoute({
     categoryHeadingsFetcher,
     deprioritizeBought: preferences.deprioritizeBought,
     displayItemsBySourceKey,
-    dueSectionGroups: dueList.dueSectionGroups,
+    dueSectionGroups: stockOptInView.sections,
     pendingMarkAsStockSourceKey: pending.pendingMarkAsStockSourceKey,
     showCategoryHeadings: loaderData.showCategoryHeadings,
     sinkFinishedSections: preferences.sinkFinishedSections,
@@ -358,7 +379,7 @@ export default function FamilyMealPlanStoreModeRoute({
           displaySectionCount={shoppingView.sectionCount}
           hasUncheckedDueItems={shoppingView.hasUncheckedDueItems}
           hasUnusedStockIngredients={
-            loaderData.stockIngredientsForStoreMode.length > 0
+            stockOptInView.stockIngredients.length > 0
           }
           hiddenHeadingLists={shoppingView.hiddenHeadingLists}
           isCelebrating={shoppingView.isCelebrating}
@@ -378,7 +399,7 @@ export default function FamilyMealPlanStoreModeRoute({
           showCategoryHeadings={shoppingView.showCategoryHeadings}
           showRecipeUrgency={preferences.showRecipeUrgency}
           simpleView={preferences.simpleView}
-          stockIngredients={loaderData.stockIngredientsForStoreMode}
+          stockIngredients={stockOptInView.stockIngredients}
           stockReminderDismissed={preferences.stockReminderDismissed}
         />
         <StoreModeHistory events={loaderData.shoppingHistory} />

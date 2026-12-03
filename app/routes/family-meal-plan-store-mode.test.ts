@@ -43,6 +43,7 @@ vi.mock("../lib/family-shopping-write.server", () => {
 
 vi.mock("../lib/shopping-write.server", () => {
   return {
+    optInStockShoppingItems: vi.fn(),
     parseManualShoppingItemValues: vi.fn(),
     toggleShoppingItemChecked: vi.fn(),
     updateGeneratedShoppingItemQuantity: vi.fn(),
@@ -103,6 +104,7 @@ import {
   projectCreatedManualShoppingItem,
 } from "../lib/shopping.server";
 import {
+  optInStockShoppingItems,
   parseManualShoppingItemValues,
   toggleShoppingItemChecked,
   updateGeneratedShoppingItemQuantity,
@@ -1225,6 +1227,86 @@ describe("family store mode route", () => {
       intent: "toggle-shopping-item-checked",
       ok: true,
     });
+  });
+
+  it("opts one staple into the meal plan that owns it", async () => {
+    vi.mocked(requireUser).mockResolvedValue(mockUser);
+    vi.mocked(resolveStoreModeAnchorMealPlan).mockResolvedValue({
+      id: "meal-plan-1",
+    });
+    vi.mocked(optInStockShoppingItems).mockResolvedValue({
+      status: "UPDATED",
+    });
+
+    const formData = new FormData();
+    formData.set("intent", "opt-in-stock-shopping-item");
+    formData.append("memberMealPlanId", "meal-plan-2");
+    formData.append("memberSourceKey", "entry-2:ingredient-2");
+
+    const result = await action({
+      params: {
+        familyId: "family-1",
+      },
+      request: buildRequest(undefined, formData),
+    } as never);
+
+    expect(optInStockShoppingItems).toHaveBeenCalledWith({
+      familyId: "family-1",
+      targets: [
+        {
+          mealPlanId: "meal-plan-2",
+          sourceKey: "entry-2:ingredient-2",
+        },
+      ],
+      userId: "user-1",
+    });
+    expect(result).toBeInstanceOf(Response);
+    expect((result as Response).headers.get("Location")).toBe(
+      "/families/family-1/store-mode?notice=stock-shopping-items-opted-in",
+    );
+  });
+
+  it("opts staples from two meal plans into the shopping list together", async () => {
+    vi.mocked(requireUser).mockResolvedValue(mockUser);
+    vi.mocked(resolveStoreModeAnchorMealPlan).mockResolvedValue({
+      id: "meal-plan-1",
+    });
+    vi.mocked(optInStockShoppingItems).mockResolvedValue({
+      status: "UPDATED",
+    });
+
+    const formData = new FormData();
+    formData.set("intent", "opt-in-stock-shopping-items");
+    formData.append("memberMealPlanId", "meal-plan-1");
+    formData.append("memberSourceKey", "entry-1:ingredient-1");
+    formData.append("memberMealPlanId", "meal-plan-2");
+    formData.append("memberSourceKey", "entry-2:ingredient-2");
+
+    const result = await action({
+      params: {
+        familyId: "family-1",
+      },
+      request: buildRequest(undefined, formData),
+    } as never);
+
+    expect(optInStockShoppingItems).toHaveBeenCalledWith({
+      familyId: "family-1",
+      targets: [
+        {
+          mealPlanId: "meal-plan-1",
+          sourceKey: "entry-1:ingredient-1",
+        },
+        {
+          mealPlanId: "meal-plan-2",
+          sourceKey: "entry-2:ingredient-2",
+        },
+      ],
+      userId: "user-1",
+    });
+    expect(result).toBeInstanceOf(Response);
+    expect((result as Response).headers.get("Location")).toBe(
+      "/families/family-1/store-mode?notice=stock-shopping-items-opted-in",
+    );
   });
 
   it("redirects after updating the selected store", async () => {

@@ -325,21 +325,15 @@ async function quickAddFamilyShoppingItem({
 }
 
 async function optInStockItems({
-  anchorMealPlanId,
   familyId,
   formData,
   intent,
   request,
   userId,
 }: StoreModeActionContext): Promise<StoreModeActionResult> {
-  const sourceKeys =
-    intent === "opt-in-stock-shopping-items"
-      ? formData.getAll("sourceKey").map(String)
-      : [String(formData.get("sourceKey") ?? "")];
   const result = await optInStockShoppingItems({
     familyId,
-    mealPlanId: anchorMealPlanId,
-    sourceKeys,
+    targets: parseGeneratedStockMarkTargets(formData),
     userId,
   });
 
