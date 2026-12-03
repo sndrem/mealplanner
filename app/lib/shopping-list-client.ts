@@ -1,4 +1,5 @@
 import { normalizeIngredientCanonicalName } from "./ingredient-normalize";
+import { formatDateOnly } from "./meal-plan-dates";
 import type { SerializedProjectedShoppingItem } from "./shopping-serialize";
 
 export interface SerializedProjectedShoppingSectionGroup {
@@ -410,6 +411,123 @@ export function buildOptimisticManualShoppingItem({
     overrideVersion: "",
     sourceType: "MANUAL",
   };
+}
+
+export interface OptimisticStockIngredient {
+  category: {
+    id: string;
+    key?: string;
+    name: string;
+  };
+  mealPlanId: string;
+  name: string;
+  occurrences: Array<{
+    date: Date | string | null;
+    quantityLabel: string | null;
+    recipeTitle: string;
+  }>;
+  quantityLabel: string | null;
+  sourceKey: string;
+}
+
+export function applyOptimisticStockOptIn<
+  TIngredient extends OptimisticStockIngredient,
+>({
+  optedInSourceKeys,
+  sections,
+  stockIngredients,
+}: {
+  optedInSourceKeys: readonly string[];
+  sections: SerializedProjectedShoppingSectionGroup[];
+  stockIngredients: readonly TIngredient[];
+}) {
+  const optedIn = new Set(optedInSourceKeys);
+  const visibleIngredients = stockIngredients.filter(
+    (ingredient) => !optedIn.has(ingredient.sourceKey),
+  );
+  const nextSections = stockIngredients.reduce(
+    (currentSections, ingredient) => {
+      if (!optedIn.has(ingredient.sourceKey)) {
+        return currentSections;
+      }
+
+      return insertProjectedItemIntoSectionGroups(
+        currentSections,
+        buildOptimisticGeneratedStockItem(ingredient, currentSections),
+      );
+    },
+    sections,
+  );
+
+  return {
+    sections: nextSections,
+    stockIngredients: visibleIngredients,
+  };
+}
+
+function buildOptimisticGeneratedStockItem(
+  ingredient: OptimisticStockIngredient,
+  sections: readonly SerializedProjectedShoppingSectionGroup[],
+): SerializedProjectedShoppingItem {
+  const occurrences = ingredient.occurrences.map((occurrence) => ({
+    amount: null,
+    date: toDateOnly(occurrence.date),
+    mealPlanEntryId: "",
+    quantityLabel: occurrence.quantityLabel,
+    recipeId: "",
+    recipeIngredientId: "",
+    recipeTitle: occurrence.recipeTitle,
+    unit: null,
+  }));
+  const dates = occurrences.flatMap((occurrence) =>
+    occurrence.date ? [occurrence.date] : [],
+  );
+  const displayName =
+    sections.find((section) => section.category.id === ingredient.category.id)
+      ?.displayName ?? ingredient.category.name;
+
+  return {
+    amount: null,
+    category: ingredient.category,
+    checked: false,
+    collaborationVersion: "",
+    firstDate: dates[0] ?? null,
+    isStockItem: true,
+    lastDate: dates.at(-1) ?? null,
+    mealPlanId: ingredient.mealPlanId,
+    mealPlanTitle: null,
+    name: ingredient.name,
+    note: null,
+    occurrenceCount: occurrences.length,
+    occurrences,
+    postponedUntilDate: null,
+    preferredStore: null,
+    preferredStoreConflict: false,
+    quantity: null,
+    quantityLabel: ingredient.quantityLabel,
+    recipeCount: new Set(
+      occurrences.map((occurrence) => occurrence.recipeTitle),
+    ).size,
+    section: {
+      displayName,
+      sortOrder: 99,
+    },
+    sourceKey: ingredient.sourceKey,
+    sourceType: "GENERATED",
+    unit: null,
+  };
+}
+
+function toDateOnly(date: Date | string | null) {
+  if (!date) {
+    return null;
+  }
+
+  if (typeof date === "string") {
+    return date.slice(0, 10);
+  }
+
+  return formatDateOnly(date);
 }
 
 function findProjectedItemInStoreGroups(

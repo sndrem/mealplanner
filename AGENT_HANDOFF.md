@@ -2,34 +2,35 @@
 
 ## Current Objective
 
-Handlevarer can be filtered by category, and changing a catalog item's category saves immediately.
+Adding a basisvare from the shopping list should put it on the trip immediately. Branch `issue/330-opt-in-basisvarer` was cut with `--no-track` from `origin/main` at `2a1fdfd` for issue #330. Local `main` was left ahead of the remote.
 
 ## Completed
 
-- The Handlevarer list has a **Filtrer på kategori** control. The choice is stored as `?category=` and kept across add, update, and remove redirects.
-- Changing **Kategori** on an item posts `update-catalog-category` at once and updates only `defaultCategoryId`. Name and quantity still use **Lagre endringer**.
-- A filtered-out item stays mounted but hidden so an in-flight category save is not dropped. The list count follows the visible category.
+- Each basisvare posts `memberMealPlanId` and `memberSourceKey`. The write sets `includeDespiteStock` on that week, including **Legg til alle** across two plans.
+- An opted-in staple stays on the trip until the plan ends, even when its recipe date is already past. Before opt-in it stays in the basisvarer section.
+- The row leaves the basisvarer section and appears in its category at once. When the action settles without an error, the trip reloads so the real line and **Basisvarer lagt til** replace the placeholder. A form error puts the staple back and shows the existing banner.
+- Same-page POST still skips the loader for checks and other fetcher writes.
 
 ## Files To Read First
 
-- `app/routes/family-shopping-catalog.tsx` — filter, optimistic category overlay, and `CatalogItemCard`
-- `app/lib/shopping-catalog-write.server.ts` — `updateFamilyShoppingCatalogItemCategory`
-- `app/routes/family-shopping-catalog-page.test.tsx` — filter and immediate-save behavior
+- `app/components/store-mode-stock-ingredients-reminder.tsx` — the two add forms
+- `app/lib/shopping-write.server.ts` — `optInStockShoppingItems` targets
+- `app/lib/use-optimistic-stock-opt-in.ts` — hold the row until the loader drops it, then revalidate
+- `app/lib/shopping.server.ts` — `mealPlanId` on the stock summary and `isGeneratedItemInTripWindow`
 
 ## Validation
 
-- `npx vitest run app/routes/family-shopping-catalog.test.ts app/routes/family-shopping-catalog-page.test.tsx app/lib/shopping-catalog-write.server.test.ts` — 20 tests passed
-- `npx eslint` on the edited catalog files — clean
+- `npx vitest run` on the shopping write, shopping server, store-mode route, reminder, due list, shopping-list client, optimistic hook, and route-state tests — 118 tests passed
+- `npx eslint` on the edited files — clean
 - `npx tsc --noEmit --pretty false --incremental false` — passed
 - `npm run lint` and a full `npm run test:run` were not run
-- The dev server was opened at `http://localhost:5174/`, but the browser was logged out, so the signed-in catalogue was not clicked through
+- Dev server is running at `http://localhost:5174/`. The browser session is logged out, so the signed-in click was not exercised
 
 ## Open Items
 
-- `temp-delete-later/` is untracked and stays out of the commit.
-- Local `main` was already 9 commits ahead of `origin/main` before this commit. Pushing publishes those too.
-- Confirm on a signed-in Handlevarer page that choosing Annet hides other items and that a category change sticks without **Lagre endringer**.
+- Confirm on a signed-in Handleliste: **Legg til i handlelisten** moves the staple into a category, and **Legg til alle** does the same for staples from another week when the trip focus is **Neste uke** or **Alle åpne ukeplaner**.
+- The optimistic card uses the staple's category until the reload returns the real store section, so it can jump once.
 
 ## Next Step
 
-Open Handlevarer while signed in, filter to Annet, change one item's category, and confirm it leaves the filtered list and stays changed after reload.
+Sign in, open Handleliste, add one basisvare, and confirm it leaves the basisvarer section and shows up in the list with **Basisvarer lagt til**.

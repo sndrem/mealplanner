@@ -62,6 +62,20 @@ describe("store mode route state", () => {
     });
   });
 
+  it("tracks the staple being added from its meal plan field", () => {
+    const formData = new FormData();
+    formData.set("intent", "opt-in-stock-shopping-item");
+    formData.set("memberMealPlanId", "meal-plan-2");
+    formData.set("memberSourceKey", "entry-2:ingredient-2");
+
+    expect(
+      resolveStoreModePendingNavigation({
+        formData,
+        state: "submitting",
+      }).optingInStockSourceKey,
+    ).toBe("entry-2:ingredient-2");
+  });
+
   it("shows the in-flight store name before the action returns", () => {
     const formData = new FormData();
     formData.set("intent", "update-selected-store");

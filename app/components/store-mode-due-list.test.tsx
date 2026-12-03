@@ -32,6 +32,7 @@ const stockIngredients = [
         recipeTitle: "Pasta",
       },
     ],
+    mealPlanId: "meal-plan-1",
     quantityLabel: "1 ts",
     sourceKey: "salt-1",
   },

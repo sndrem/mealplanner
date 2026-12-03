@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { Fragment, type MouseEvent } from "react";
 import { Form } from "react-router";
 
 import { formatDateOnly } from "../lib/meal-plan-dates";
@@ -8,6 +8,7 @@ import {
 } from "../lib/store-mode-theme";
 
 interface StoreModeStockIngredientReminderItem {
+  mealPlanId: string;
   name: string;
   occurrenceCount: number;
   occurrences: Array<{
@@ -95,12 +96,18 @@ export function StoreModeStockIngredientsReminder({
             value="opt-in-stock-shopping-items"
           />
           {ingredients.map((ingredient) => (
-            <input
-              key={ingredient.sourceKey}
-              name="sourceKey"
-              type="hidden"
-              value={ingredient.sourceKey}
-            />
+            <Fragment key={ingredient.sourceKey}>
+              <input
+                name="memberMealPlanId"
+                type="hidden"
+                value={ingredient.mealPlanId}
+              />
+              <input
+                name="memberSourceKey"
+                type="hidden"
+                value={ingredient.sourceKey}
+              />
+            </Fragment>
           ))}
           <button
             className="rounded-2xl bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
@@ -156,7 +163,12 @@ export function StoreModeStockIngredientsReminder({
                     value="opt-in-stock-shopping-item"
                   />
                   <input
-                    name="sourceKey"
+                    name="memberMealPlanId"
+                    type="hidden"
+                    value={ingredient.mealPlanId}
+                  />
+                  <input
+                    name="memberSourceKey"
                     type="hidden"
                     value={ingredient.sourceKey}
                   />

@@ -472,13 +472,14 @@ export async function toggleShoppingItemChecked({
 
 export async function optInStockShoppingItems({
   familyId,
-  mealPlanId,
-  sourceKeys,
+  targets,
   userId,
 }: {
   familyId: string;
-  mealPlanId: string;
-  sourceKeys: string[];
+  targets: Array<{
+    mealPlanId: string;
+    sourceKey: string;
+  }>;
   userId: string;
 }) {
   await requireFamilyMembership({
@@ -486,114 +487,96 @@ export async function optInStockShoppingItems({
     userId,
   });
 
-  const uniqueSourceKeys = [...new Set(sourceKeys.map((key) => key.trim()).filter(Boolean))];
+  const targetsByMealPlan = groupOptInTargets(targets);
 
-  if (uniqueSourceKeys.length === 0) {
+  if (targetsByMealPlan.size === 0) {
     return {
       status: "VALIDATION_ERROR" as const,
       formError: "Velg minst en basisvare som skal legges til i handlelisten.",
     };
   }
 
-  const mealPlan = await loadShoppingMealPlan({
-    familyId,
-    mealPlanId,
-  });
-
-  if (!mealPlan) {
-    return {
-      status: "NOT_FOUND" as const,
-    };
-  }
-
   const stockMatchSet = await getFamilyStockMatchSet(familyId);
-  const includeDespiteStockKeys = new Set(
-    mealPlan.shoppingOverrides
-      .filter(
-        (override) =>
-          override.sourceType === ShoppingItemSource.GENERATED &&
-          override.includeDespiteStock,
-      )
-      .map((override) => override.sourceKey),
-  );
-  const stockIngredients = getStockIngredientsForMealPlan({
-    includeDespiteStockKeys,
-    mealPlan,
-    stockMatchSet,
-  });
-  const allowedSourceKeys = new Set(
-    stockIngredients.map((ingredient) => ingredient.sourceKey),
-  );
-  const invalidSourceKeys = uniqueSourceKeys.filter(
-    (sourceKey) => !allowedSourceKeys.has(sourceKey),
-  );
+  const mealPlans = new Map<
+    string,
+    NonNullable<Awaited<ReturnType<typeof loadShoppingMealPlan>>>
+  >();
 
-  if (invalidSourceKeys.length > 0) {
-    return {
-      status: "VALIDATION_ERROR" as const,
-      formError: "En eller flere basisvarer finnes ikke i ukeplanen.",
-    };
-  }
+  for (const [mealPlanId, sourceKeys] of targetsByMealPlan) {
+    const mealPlan = await loadShoppingMealPlan({
+      familyId,
+      mealPlanId,
+    });
 
-  try {
-    for (const sourceKey of uniqueSourceKeys) {
-      const existingOverride = await db.shoppingItemOverride.findUnique({
-        select: {
-          checked: true,
-          excludedFromList: true,
-          id: true,
-          note: true,
-          postponedUntilDate: true,
-          preferredStoreId: true,
-          quantity: true,
-        },
-        where: {
-          mealPlanId_sourceType_sourceKey: {
-            mealPlanId: mealPlan.id,
-            sourceKey,
-            sourceType: ShoppingItemSource.GENERATED,
-          },
-        },
-      });
-
-      await db.shoppingItemOverride.upsert({
-        create: {
-          checked: existingOverride?.checked ?? false,
-          excludedFromList: existingOverride?.excludedFromList ?? false,
-          includeDespiteStock: true,
-          mealPlanId: mealPlan.id,
-          note: existingOverride?.note ?? null,
-          postponedUntilDate: existingOverride?.postponedUntilDate ?? null,
-          preferredStoreId: existingOverride?.preferredStoreId ?? null,
-          quantity: existingOverride?.quantity ?? null,
-          sourceKey,
-          sourceType: ShoppingItemSource.GENERATED,
-          ...buildActorUpdate(userId),
-        },
-        update: {
-          includeDespiteStock: true,
-          ...buildActorUpdate(userId),
-        },
-        where: {
-          mealPlanId_sourceType_sourceKey: {
-            mealPlanId: mealPlan.id,
-            sourceKey,
-            sourceType: ShoppingItemSource.GENERATED,
-          },
-        },
-      });
+    if (!mealPlan) {
+      return {
+        status: "NOT_FOUND" as const,
+      };
     }
 
-    logCollaborationWrite({
-      action: "opt-in-stock-shopping-items",
-      domain: "shopping",
-      entityId: mealPlan.id,
-      entityType: "meal-plan",
-      familyId,
-      mealPlanId: mealPlan.id,
-      outcome: "UPDATED",
-      userId,
-    });
+    const includeDespiteStockKeys = new Set(
+      mealPlan.shoppingOverrides
+        .filter(
+          (override) =>
+            override.sourceType === ShoppingItemSource.GENERATED &&
+            override.includeDespiteStock,
+        )
+        .map((override) => override.sourceKey),
+    );
+    const allowedSourceKeys = new Set(
+      getStockIngredientsForMealPlan({
+        includeDespiteStockKeys,
+        mealPlan,
+        stockMatchSet,
+      }).map((ingredient) => ingredient.sourceKey),
+    );
+    const invalidSourceKeys = sourceKeys.filter(
+      (sourceKey) => !allowedSourceKeys.has(sourceKey),
+    );
+
+    if (invalidSourceKeys.length > 0) {
+      return {
+        status: "VALIDATION_ERROR" as const,
+        formError: "En eller flere basisvarer finnes ikke i ukeplanen.",
+      };
+    }
+
+    mealPlans.set(mealPlanId, mealPlan);
+  }
+
+  let activeMealPlanId = targetsByMealPlan.keys().next().value ?? "";
+
+  try {
+    for (const [mealPlanId, sourceKeys] of targetsByMealPlan) {
+      const mealPlan = mealPlans.get(mealPlanId);
+
+      if (!mealPlan) {
+        return {
+          status: "NOT_FOUND" as const,
+        };
+      }
+
+      activeMealPlanId = mealPlan.id;
+
+      for (const sourceKey of sourceKeys) {
+        await optInGeneratedShoppingItem({
+          mealPlanId: mealPlan.id,
+          sourceKey,
+          userId,
+        });
+      }
+
+      logCollaborationWrite({
+        action: "opt-in-stock-shopping-items",
+        domain: "shopping",
+        entityId: mealPlan.id,
+        entityType: "meal-plan",
+        familyId,
+        mealPlanId: mealPlan.id,
+        outcome: "UPDATED",
+        userId,
+      });
+    }
 
     return {
       status: "UPDATED" as const,
@@ -602,17 +585,100 @@ export async function optInStockShoppingItems({
     logCollaborationFailure({
       action: "opt-in-stock-shopping-items",
       domain: "shopping",
-      entityId: mealPlan.id,
+      entityId: activeMealPlanId,
       entityType: "meal-plan",
       error,
       familyId,
-      mealPlanId: mealPlan.id,
+      mealPlanId: activeMealPlanId,
       outcome: "VALIDATION_ERROR",
       userId,
     });
 
     throw error;
   }
+}
+
+function groupOptInTargets(
+  targets: Array<{
+    mealPlanId: string;
+    sourceKey: string;
+  }>,
+) {
+  const groups = new Map<string, string[]>();
+
+  for (const target of targets) {
+    const mealPlanId = target.mealPlanId.trim();
+    const sourceKey = target.sourceKey.trim();
+
+    if (!mealPlanId || !sourceKey) {
+      continue;
+    }
+
+    const sourceKeys = groups.get(mealPlanId) ?? [];
+
+    if (!sourceKeys.includes(sourceKey)) {
+      sourceKeys.push(sourceKey);
+      groups.set(mealPlanId, sourceKeys);
+    }
+  }
+
+  return groups;
+}
+
+async function optInGeneratedShoppingItem({
+  mealPlanId,
+  sourceKey,
+  userId,
+}: {
+  mealPlanId: string;
+  sourceKey: string;
+  userId: string;
+}) {
+  const existingOverride = await db.shoppingItemOverride.findUnique({
+    select: {
+      checked: true,
+      excludedFromList: true,
+      id: true,
+      note: true,
+      postponedUntilDate: true,
+      preferredStoreId: true,
+      quantity: true,
+    },
+    where: {
+      mealPlanId_sourceType_sourceKey: {
+        mealPlanId,
+        sourceKey,
+        sourceType: ShoppingItemSource.GENERATED,
+      },
+    },
+  });
+
+  await db.shoppingItemOverride.upsert({
+    create: {
+      checked: existingOverride?.checked ?? false,
+      excludedFromList: existingOverride?.excludedFromList ?? false,
+      includeDespiteStock: true,
+      mealPlanId,
+      note: existingOverride?.note ?? null,
+      postponedUntilDate: existingOverride?.postponedUntilDate ?? null,
+      preferredStoreId: existingOverride?.preferredStoreId ?? null,
+      quantity: existingOverride?.quantity ?? null,
+      sourceKey,
+      sourceType: ShoppingItemSource.GENERATED,
+      ...buildActorUpdate(userId),
+    },
+    update: {
+      includeDespiteStock: true,
+      ...buildActorUpdate(userId),
+    },
+    where: {
+      mealPlanId_sourceType_sourceKey: {
+        mealPlanId,
+        sourceKey,
+        sourceType: ShoppingItemSource.GENERATED,
+      },
+    },
+  });
 }
 
 export async function markGeneratedShoppingItemsAsStock({

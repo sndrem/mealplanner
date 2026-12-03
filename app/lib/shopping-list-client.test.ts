@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyOptimisticShoppingListFormOverlay,
+  applyOptimisticStockOptIn,
   buildOptimisticManualShoppingItem,
   dropResolvedOptimisticItemsFromStoreGroups,
   filterStoreGroupsBySourceType,
@@ -579,6 +580,51 @@ describe("shopping-list-client", () => {
       name: "Lettmelk",
       note: "Tine",
       quantity: "2",
+    });
+  });
+
+  it("moves an opted-in staple from the reminder into its category", () => {
+    const milk = createFamilyItem({
+      name: "Melk",
+      sourceKey: "family-milk",
+    });
+    const salt = {
+      category: { id: "category-1", name: "Meieri" },
+      mealPlanId: "meal-plan-1",
+      name: "Salt",
+      occurrences: [
+        {
+          date: "2026-05-14",
+          quantityLabel: "1 ts",
+          recipeTitle: "Pasta",
+        },
+      ],
+      quantityLabel: "1 ts",
+      sourceKey: "entry-1:ingredient-salt",
+    };
+
+    const result = applyOptimisticStockOptIn({
+      optedInSourceKeys: [salt.sourceKey],
+      sections: [
+        {
+          category: milk.category,
+          displayName: milk.section.displayName,
+          items: [milk],
+        },
+      ],
+      stockIngredients: [salt],
+    });
+
+    expect(result.stockIngredients).toEqual([]);
+    expect(result.sections[0]?.items.map((item) => item.name)).toEqual([
+      "Melk",
+      "Salt",
+    ]);
+    expect(result.sections[0]?.items[1]).toMatchObject({
+      isStockItem: true,
+      mealPlanId: "meal-plan-1",
+      sourceKey: salt.sourceKey,
+      sourceType: "GENERATED",
     });
   });
 });

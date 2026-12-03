@@ -1992,6 +1992,121 @@ describe("shopping.server", () => {
     ).toEqual(["Paprika"]);
   });
 
+  it("keeps an opted-in staple on the trip when its recipe date is already past", async () => {
+    vi.setSystemTime(new Date("2026-05-16T09:30:45.000Z"));
+    getFamilyStockMatchSetMock.mockResolvedValue({
+      displayNameNormalized: new Set(),
+      ingredientIds: new Set(["canonical-salt"]),
+    });
+
+    const saltPlan = {
+      activeShoppingDate: new Date("2026-05-16T00:00:00.000Z"),
+      endDate: new Date("2026-05-18T00:00:00.000Z"),
+      entries: [
+        {
+          date: new Date("2026-05-14T00:00:00.000Z"),
+          id: "entry-past",
+          mealType: "DINNER",
+          recipe: {
+            id: "recipe-past",
+            ingredients: [
+              {
+                amount: "1",
+                category: { id: "category-produce", name: "Frukt og gront" },
+                categoryId: "category-produce",
+                displayName: "Salt",
+                id: "ingredient-salt",
+                ingredientId: "canonical-salt",
+                preferredStore: null,
+                preferredStoreId: null,
+                sortOrder: 1,
+                unit: "ts",
+              },
+            ],
+            title: "Mandag",
+          },
+          recipeId: "recipe-past",
+        },
+      ],
+      id: "meal-plan-1",
+      manualShoppingItems: [],
+      startDate: new Date("2026-05-14T00:00:00.000Z"),
+      status: "DRAFT",
+      title: "Ukehandel",
+    };
+    const stores = [
+      {
+        familyId: "family-1",
+        id: "store-1",
+        name: "Coop Mega",
+        sections: [
+          {
+            categoryId: "category-produce",
+            displayName: "Frukt og gront",
+            id: "section-1",
+            sortOrder: 1,
+          },
+        ],
+      },
+    ];
+
+    registerStoreModePlans({
+      ...saltPlan,
+      shoppingOverrides: [],
+    });
+    dbMock.store.findMany.mockResolvedValue(stores);
+
+    const hidden = await getMealPlanStoreModeData({
+      familyId: "family-1",
+      mealPlanId: "meal-plan-1",
+      userId: "user-1",
+    });
+
+    expect(
+      hidden.dueSectionGroups.flatMap((section) => section.items.map((item) => item.name)),
+    ).toEqual([]);
+    expect(hidden.stockIngredientsForStoreMode).toEqual([
+      expect.objectContaining({
+        mealPlanId: "meal-plan-1",
+        name: "Salt",
+        sourceKey: "entry-past:ingredient-salt",
+      }),
+    ]);
+
+    registerStoreModePlans({
+      ...saltPlan,
+      shoppingOverrides: [
+        {
+          checked: false,
+          excludedFromList: false,
+          includeDespiteStock: true,
+          note: null,
+          postponedUntilDate: null,
+          preferredStore: null,
+          preferredStoreId: null,
+          quantity: null,
+          sourceKey: "entry-past:ingredient-salt",
+          sourceType: "GENERATED",
+          updatedAt: new Date("2026-05-16T08:00:00.000Z"),
+        },
+      ],
+    });
+    dbMock.store.findMany.mockResolvedValue(stores);
+
+    const visible = await getMealPlanStoreModeData({
+      familyId: "family-1",
+      mealPlanId: "meal-plan-1",
+      userId: "user-1",
+    });
+
+    expect(
+      visible.dueSectionGroups.flatMap((section) =>
+        section.items.map((item) => item.name),
+      ),
+    ).toEqual(["Salt"]);
+    expect(visible.stockIngredientsForStoreMode).toEqual([]);
+  });
+
   it("keeps undated extra meals on the trip after earlier dinners are past", async () => {
     vi.setSystemTime(new Date("2026-05-16T09:30:45.000Z"));
 

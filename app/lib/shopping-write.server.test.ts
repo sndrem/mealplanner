@@ -799,8 +799,12 @@ describe("shopping-write.server", () => {
 
     const result = await optInStockShoppingItems({
       familyId: "family-1",
-      mealPlanId: "meal-plan-1",
-      sourceKeys: ["entry-1:ingredient-1"],
+      targets: [
+        {
+          mealPlanId: "meal-plan-1",
+          sourceKey: "entry-1:ingredient-1",
+        },
+      ],
       userId: "user-1",
     });
 
@@ -809,6 +813,7 @@ describe("shopping-write.server", () => {
       expect.objectContaining({
         create: expect.objectContaining({
           includeDespiteStock: true,
+          mealPlanId: "meal-plan-1",
           sourceKey: "entry-1:ingredient-1",
         }),
         update: expect.objectContaining({
@@ -816,6 +821,48 @@ describe("shopping-write.server", () => {
         }),
       }),
     );
+  });
+
+  it("rejects a staple that is not on the meal plan that owns the target", async () => {
+    loadShoppingMealPlanMock.mockImplementation(
+      async ({ mealPlanId }: { mealPlanId: string }) => ({
+        id: mealPlanId,
+        shoppingOverrides: [],
+      }),
+    );
+    getFamilyStockMatchSetMock.mockResolvedValue({
+      displayNameNormalized: new Set(),
+      ingredientIds: new Set(["ingredient-salt"]),
+    });
+    getStockIngredientsForMealPlanMock.mockImplementation(
+      ({ mealPlan }: { mealPlan: { id: string } }) =>
+        mealPlan.id === "meal-plan-1"
+          ? [
+              {
+                isOptedIn: false,
+                name: "Salt",
+                sourceKey: "entry-1:ingredient-1",
+              },
+            ]
+          : [],
+    );
+
+    const result = await optInStockShoppingItems({
+      familyId: "family-1",
+      targets: [
+        {
+          mealPlanId: "meal-plan-2",
+          sourceKey: "entry-1:ingredient-1",
+        },
+      ],
+      userId: "user-1",
+    });
+
+    expect(result).toEqual({
+      formError: "En eller flere basisvarer finnes ikke i ukeplanen.",
+      status: "VALIDATION_ERROR",
+    });
+    expect(dbMock.shoppingItemOverride.upsert).not.toHaveBeenCalled();
   });
 
   it("updates the meal plan active shopping date within range", async () => {

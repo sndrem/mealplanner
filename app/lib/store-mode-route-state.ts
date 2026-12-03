@@ -64,7 +64,7 @@ export function resolveStoreModePendingNavigation(
       pendingIntent === "update-store-mode-trip-focus",
     optingInStockSourceKey:
       isActive && pendingIntent === "opt-in-stock-shopping-item"
-        ? String(navigation.formData?.get("sourceKey") ?? "")
+        ? String(navigation.formData?.get("memberSourceKey") ?? "")
         : null,
     pendingMarkAsStockSourceKey:
       isActive && isMarkAsStock

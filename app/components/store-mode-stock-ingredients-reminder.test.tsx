@@ -19,10 +19,12 @@ const ingredients = [
         recipeTitle: "Pasta",
       },
     ],
+    mealPlanId: "meal-plan-salt",
     quantityLabel: "1 ts",
     sourceKey: "salt-1",
   },
   {
+    mealPlanId: "meal-plan-oil",
     name: "Olje",
     occurrenceCount: 1,
     occurrences: [
@@ -88,4 +90,33 @@ describe("StoreModeStockIngredientsReminder", () => {
 
     expect(onRestore).toHaveBeenCalledTimes(1);
   });
+
+  it("posts each staple with the meal plan that owns it", () => {
+    const { container } = renderWithRouter(
+      <StoreModeStockIngredientsReminder
+        ingredients={ingredients}
+        onDismiss={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    );
+
+    expect(readInputValues(container, "memberMealPlanId")).toEqual([
+      "meal-plan-salt",
+      "meal-plan-oil",
+      "meal-plan-salt",
+      "meal-plan-oil",
+    ]);
+    expect(readInputValues(container, "memberSourceKey")).toEqual([
+      "salt-1",
+      "oil-1",
+      "salt-1",
+      "oil-1",
+    ]);
+  });
 });
+
+function readInputValues(container: HTMLElement, name: string) {
+  return [...container.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)].map(
+    (input) => input.value,
+  );
+}

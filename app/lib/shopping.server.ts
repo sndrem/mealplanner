@@ -254,6 +254,7 @@ interface GeneratedProjectionBucket {
 interface ProjectedStockIngredientSummary {
   category: ShoppingCategorySummary;
   isOptedIn: boolean;
+  mealPlanId: string;
   name: string;
   occurrenceCount: number;
   occurrences: ProjectedShoppingOccurrence[];
@@ -1060,6 +1061,7 @@ export function getStockIngredientsForMealPlan({
     summaries.push({
       category: bucket.category,
       isOptedIn: false,
+      mealPlanId: mealPlan.id,
       name: bucket.name,
       occurrenceCount: occurrences.length,
       occurrences,
@@ -1906,6 +1908,10 @@ function isGeneratedItemInTripWindow(
   endDate: Date,
   todayAtUtcMidnight: Date,
 ) {
+  if (item.isStockItem) {
+    return endDate.getTime() >= todayAtUtcMidnight.getTime();
+  }
+
   if (item.postponedUntilDate) {
     return (
       isDateOnOrAfterToday(item.postponedUntilDate, todayAtUtcMidnight) &&
