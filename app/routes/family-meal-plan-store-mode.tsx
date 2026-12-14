@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   redirect,
@@ -10,6 +10,7 @@ import {
 } from "react-router";
 
 import { FamilyUnexpectedError } from "../components/family-page";
+import { StoreModeAnnetCategories } from "../components/store-mode-annet-categories";
 import { StoreModeBottomChrome } from "../components/store-mode-bottom-chrome";
 import { StoreModeDueList } from "../components/store-mode-due-list";
 import { StoreModeHistory } from "../components/store-mode-history";
@@ -17,6 +18,13 @@ import { StoreModeScanBar } from "../components/store-mode-scan-bar";
 import { StoreModeStatusBanners } from "../components/store-mode-status-banners";
 import { StoreModeSyncOverlay } from "../components/store-mode-sync-overlay";
 import { StoreModeTripPanel } from "../components/store-mode-trip-panel";
+import {
+  annetCategoryMessages,
+  countClassifiableAnnetItems,
+  type AnnetCategoryApplyResultRow,
+  type AnnetCategoryApplyRow,
+  type AnnetCategoryReview,
+} from "../lib/annet-category-suggestions";
 import { requireUser } from "../lib/auth.server";
 import { formatDateOnly } from "../lib/meal-plan-dates";
 import {
@@ -91,7 +99,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   });
   const [result, categories] = await Promise.all([
     storeModeDataPromise,
-    listIngredientCategories(),
+    listIngredientCategories(familyId),
   ]);
 
   if (!result) {
@@ -186,6 +194,7 @@ export default function FamilyMealPlanStoreModeRoute({
   const quantityFetcher = useFetcher<StoreModeActionData>();
   const categoryFetcher = useFetcher<StoreModeActionData>();
   const categoryHeadingsFetcher = useFetcher<StoreModeActionData>();
+  const annetFetcher = useFetcher<StoreModeActionData>();
   const revisionFetcher = useFetcher<{ revision: string }>();
   const pending = resolveStoreModePendingNavigation(navigation);
   const dueList = useStoreModeDueList({
@@ -195,6 +204,115 @@ export default function FamilyMealPlanStoreModeRoute({
     quantityFetcher,
     scheduleRevalidate,
   });
+  const [annetReview, setAnnetReview] = useState<AnnetCategoryReview | null>(null);
+  const [annetReviewToken, setAnnetReviewToken] = useState(0);
+  const [annetSuggestError, setAnnetSuggestError] = useState<string | null>(null);
+  const [annetApplyResults, setAnnetApplyResults] =
+    useState<AnnetCategoryApplyResultRow[] | null>(null);
+  const pendingAnnetMovesRef = useRef<string[]>([]);
+  const handledAnnetDataRef = useRef<StoreModeActionData | null>(null);
+  const annetItemCount = countClassifiableAnnetItems(
+    dueList.dueSectionGroups.flatMap((section) => section.items),
+  );
+  const annetIntent = annetFetcher.formData?.get("intent");
+  const suggestAnnetPending =
+    annetFetcher.state !== "idle" && annetIntent === "suggest-annet-categories";
+  const applyAnnetPending =
+    annetFetcher.state !== "idle" &&
+    annetIntent === "apply-annet-category-suggestions";
+  const restoreCategoryMoves = dueList.restoreCategoryMoves;
+  const moveCategories = dueList.moveCategories;
+
+  const submitAnnetSuggest = useCallback(() => {
+    const formData = new FormData();
+    formData.set("intent", "suggest-annet-categories");
+    annetFetcher.submit(formData, { method: "post" });
+  }, [annetFetcher]);
+
+  const submitAnnetApply = useCallback(
+    (rows: AnnetCategoryApplyRow[]) => {
+      pendingAnnetMovesRef.current = rows.map((row) => row.sourceKey);
+      moveCategories(
+        rows.map((row) => ({
+          categoryId: row.categoryId,
+          sourceKey: row.sourceKey,
+        })),
+        annetReview?.categories ?? loaderData.categories,
+      );
+      const formData = new FormData();
+      formData.set("intent", "apply-annet-category-suggestions");
+      formData.set("items", JSON.stringify(rows));
+      annetFetcher.submit(formData, { method: "post" });
+    },
+    [annetFetcher, annetReview?.categories, loaderData.categories, moveCategories],
+  );
+
+  const closeAnnetReview = useCallback(() => {
+    setAnnetReview(null);
+    setAnnetSuggestError(null);
+    setAnnetApplyResults(null);
+  }, []);
+
+  useEffect(() => {
+    if (annetFetcher.state !== "idle" || !annetFetcher.data) {
+      return;
+    }
+
+    if (handledAnnetDataRef.current === annetFetcher.data) {
+      return;
+    }
+
+    handledAnnetDataRef.current = annetFetcher.data;
+    const data = annetFetcher.data;
+
+    if (data.intent === "suggest-annet-categories") {
+      if (data.ok && data.annetCategoryReview) {
+        setAnnetReview(data.annetCategoryReview);
+        setAnnetReviewToken((token) => token + 1);
+        setAnnetSuggestError(null);
+        setAnnetApplyResults(null);
+        return;
+      }
+
+      setAnnetSuggestError(data.formError ?? annetCategoryMessages.geminiFailed);
+      return;
+    }
+
+    if (data.intent !== "apply-annet-category-suggestions") {
+      return;
+    }
+
+    const results = data.annetCategoryResults ?? [];
+    const failedKeys = results
+      .filter((result) => !result.ok)
+      .map((result) => result.sourceKey);
+    restoreCategoryMoves(
+      results.length === 0 ? pendingAnnetMovesRef.current : failedKeys,
+    );
+
+    if (results.length === 0) {
+      setAnnetSuggestError(data.formError ?? annetCategoryMessages.badCategory);
+      setAnnetApplyResults(null);
+      return;
+    }
+
+    setAnnetApplyResults(results);
+
+    if (results.some((result) => result.ok)) {
+      scheduleRevalidate();
+    }
+
+    if (results.length > 0 && results.every((result) => result.ok)) {
+      setAnnetReview(null);
+      setAnnetSuggestError(null);
+    }
+  }, [
+    annetFetcher.data,
+    annetFetcher.state,
+    restoreCategoryMoves,
+    scheduleRevalidate,
+  ]);
+
   const stockOptIn = useOptimisticStockOptIn({
     actionData,
     navigation,
@@ -401,6 +519,18 @@ export default function FamilyMealPlanStoreModeRoute({
           simpleView={preferences.simpleView}
           stockIngredients={stockOptInView.stockIngredients}
           stockReminderDismissed={preferences.stockReminderDismissed}
+        />
+        <StoreModeAnnetCategories
+          applyPending={applyAnnetPending}
+          applyResults={annetApplyResults}
+          itemCount={annetItemCount}
+          onApply={submitAnnetApply}
+          onClose={closeAnnetReview}
+          onSuggest={submitAnnetSuggest}
+          review={annetReview}
+          reviewToken={annetReviewToken}
+          suggestError={annetSuggestError}
+          suggestPending={suggestAnnetPending}
         />
         <StoreModeHistory events={loaderData.shoppingHistory} />
       </div>

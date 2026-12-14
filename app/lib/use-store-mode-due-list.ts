@@ -49,6 +49,7 @@ export function useStoreModeDueList({
   >(null);
   const quantityRollbackRef = useRef(initialSections);
   const categoryRollbackRef = useRef(initialSections);
+  const batchCategoryRollbackRef = useRef(initialSections);
   const fallbackCategory = useMemo(
     () =>
       categories[0] ?? {
@@ -197,6 +198,66 @@ export function useStoreModeDueList({
     scheduleRevalidate();
   }, [quantityFetcher.data, quantityFetcher.state, scheduleRevalidate]);
 
+  const moveCategories = useCallback(
+    (
+      moves: ReadonlyArray<{ categoryId: string; sourceKey: string }>,
+      categoryOptions: readonly StoreModeCategoryOption[],
+    ) => {
+      setDueSectionGroups((currentSections) => {
+        batchCategoryRollbackRef.current = currentSections;
+
+        return moves.reduce((sections, move) => {
+          const nextCategory = categoryOptions.find(
+            (category) => category.id === move.categoryId,
+          );
+          const currentItem = sections
+            .flatMap((section) => section.items)
+            .find((item) => item.sourceKey === move.sourceKey);
+
+          if (!currentItem || !nextCategory) {
+            return sections;
+          }
+
+          return relocateProjectedItemInSectionGroups(sections, move.sourceKey, {
+            ...currentItem,
+            category: {
+              id: nextCategory.id,
+              ...(nextCategory.key ? { key: nextCategory.key } : {}),
+              name: nextCategory.displayName,
+            },
+            section: {
+              ...currentItem.section,
+              displayName: nextCategory.displayName,
+            },
+          });
+        }, currentSections);
+      });
+    },
+    [],
+  );
+
+  const restoreCategoryMoves = useCallback((sourceKeys: readonly string[]) => {
+    const snapshot = batchCategoryRollbackRef.current;
+
+    setDueSectionGroups((currentSections) =>
+      sourceKeys.reduce((sections, sourceKey) => {
+        const original = snapshot
+          .flatMap((section) => section.items)
+          .find((item) => item.sourceKey === sourceKey);
+
+        if (!original) {
+          return sections;
+        }
+
+        return relocateProjectedItemInSectionGroups(
+          sections,
+          sourceKey,
+          original,
+        );
+      }, currentSections),
+    );
+  }, []);
+
   const handleUpdateCategory = useCallback(
     (request: StoreModeCategoryUpdateRequest) => {
       const formData = new FormData();
@@ -319,6 +380,8 @@ export function useStoreModeDueList({
     handleQuickAddSuccess,
     handleUpdateCategory,
     handleUpdateQuantity,
+    moveCategories,
+    restoreCategoryMoves,
     loaderDueItems,
     quickAddPrefillRequest,
     recentlyAddedSourceKey,

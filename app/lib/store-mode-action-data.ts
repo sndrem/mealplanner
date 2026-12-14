@@ -1,3 +1,7 @@
+import type {
+  AnnetCategoryApplyResultRow,
+  AnnetCategoryReview,
+} from "./annet-category-suggestions";
 import type { QuickAddShoppingSuccess } from "./shopping-quick-add";
 
 export type StoreModeNotice =
@@ -11,6 +15,8 @@ export type StoreModeNotice =
   | "shopping-note-items-added";
 
 export type StoreModeIntent =
+  | "apply-annet-category-suggestions"
+  | "suggest-annet-categories"
   | "quick-add-family-shopping-item"
   | "mark-family-shopping-item-as-stock"
   | "mark-generated-shopping-item-as-stock"
@@ -28,6 +34,8 @@ export type StoreModeIntent =
   | "update-store-mode-trip-focus";
 
 export interface StoreModeActionData {
+  annetCategoryResults?: AnnetCategoryApplyResultRow[];
+  annetCategoryReview?: AnnetCategoryReview;
   categoryFieldErrors?: {
     categoryId?: string;
   };
