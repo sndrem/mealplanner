@@ -2,6 +2,15 @@ import { ShoppingItemSource } from "@prisma/client";
 import { redirect } from "react-router";
 
 import {
+  annetCategoryMessages,
+  parseAnnetCategoryApplyRows,
+} from "./annet-category-suggestions";
+import {
+  applyAnnetCategorySuggestions,
+  suggestAnnetCategories,
+} from "./annet-category-suggestions.server";
+
+import {
   createQuickFamilyShoppingItem,
   parseFamilyShoppingItemValues,
   parseQuickAddFamilyShoppingItemInput,
@@ -630,15 +639,63 @@ async function markFamilyItemAsStock({
   });
 }
 
+async function suggestAnnetItemCategories(
+  context: StoreModeActionContext,
+): Promise<StoreModeActionResult> {
+  const result = await suggestAnnetCategories({
+    familyId: context.familyId,
+    userId: context.userId,
+  });
+
+  if (!result.ok) {
+    return actionError(context.intent, result.error);
+  }
+
+  return {
+    annetCategoryReview: result.review,
+    intent: context.intent,
+    ok: true,
+  };
+}
+
+async function applyAnnetItemCategories(
+  context: StoreModeActionContext,
+): Promise<StoreModeActionResult> {
+  const parsed = parseAnnetCategoryApplyRows(context.formData.get("items"));
+
+  if (!parsed.ok) {
+    return actionError(context.intent, parsed.error);
+  }
+
+  const result = await applyAnnetCategorySuggestions({
+    familyId: context.familyId,
+    rows: parsed.rows,
+    userId: context.userId,
+  });
+  const succeeded = result.results.some((row) => row.ok);
+
+  return {
+    annetCategoryResults: result.results,
+    formError: succeeded
+      ? undefined
+      : result.results.find((row) => row.error)?.error ??
+        annetCategoryMessages.badCategory,
+    intent: context.intent,
+    ok: succeeded,
+  };
+}
+
 const storeModeActionHandlers: Record<
   StoreModeIntent,
   (context: StoreModeActionContext) => Promise<StoreModeActionResult>
 > = {
+  "apply-annet-category-suggestions": applyAnnetItemCategories,
   "mark-family-shopping-item-as-stock": markFamilyItemAsStock,
   "mark-generated-shopping-item-as-stock": markGeneratedItemAsStock,
   "opt-in-stock-shopping-item": optInStockItems,
   "opt-in-stock-shopping-items": optInStockItems,
   "quick-add-family-shopping-item": quickAddFamilyShoppingItem,
+  "suggest-annet-categories": suggestAnnetItemCategories,
   "toggle-family-shopping-item-checked": toggleFamilyItemChecked,
   "toggle-shopping-item-checked": toggleShoppingItem,
   "update-family-shopping-item-category": updateFamilyItemCategory,

@@ -1482,4 +1482,29 @@ describe("family store mode route", () => {
     expect(createQuickFamilyShoppingItem).not.toHaveBeenCalled();
     expect(updateSelectedStorePreference).not.toHaveBeenCalled();
   });
+
+  it("does not write when suggesting categories and the trip is missing", async () => {
+    vi.mocked(requireUser).mockResolvedValue(mockUser);
+    vi.mocked(resolveStoreModeAnchorMealPlan).mockResolvedValue({
+      id: "meal-plan-1",
+    });
+    vi.mocked(getFamilyStoreModeData).mockResolvedValue(null);
+
+    const formData = new FormData();
+    formData.set("intent", "suggest-annet-categories");
+
+    const result = await action({
+      params: {
+        familyId: "family-1",
+      },
+      request: buildRequest(undefined, formData),
+    } as never);
+
+    expect(result).toEqual({
+      formError: "Fant ikke handlelisten.",
+      intent: "suggest-annet-categories",
+    });
+    expect(updateFamilyShoppingItem).not.toHaveBeenCalled();
+    expect(updateManualShoppingItem).not.toHaveBeenCalled();
+  });
 });
