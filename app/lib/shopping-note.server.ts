@@ -1,5 +1,10 @@
 import { db } from "./db.server";
 import {
+  GEMINI_THINKING_CONFIG,
+  GEMINI_TIMEOUT_MS,
+  geminiGenerateContentUrl,
+} from "./gemini.server";
+import {
   buildShoppingNotePrompt,
   normalizeShoppingNoteText,
   parseShoppingNoteModelJson,
@@ -7,9 +12,6 @@ import {
   validateShoppingNoteLength,
   type ShoppingNoteCategory,
 } from "./shopping-note";
-
-const GEMINI_MODEL = "gemini-3.6-flash";
-const GEMINI_TIMEOUT_MS = 20_000;
 
 export async function listShoppingNoteCategories() {
   return db.ingredientCategory.findMany({
@@ -51,23 +53,21 @@ export async function interpretShoppingNote({
   });
 
   try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
-      {
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseSchema: buildShoppingNoteResponseSchema(
-              categories.map((category) => category.id),
-            ),
-          },
-        }),
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-      },
-    );
+    const response = await fetch(geminiGenerateContentUrl(apiKey), {
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: buildShoppingNoteResponseSchema(
+            categories.map((category) => category.id),
+          ),
+          thinkingConfig: GEMINI_THINKING_CONFIG,
+        },
+      }),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+    });
 
     if (!response.ok) {
       console.error("Gemini shopping note error:", response.status);

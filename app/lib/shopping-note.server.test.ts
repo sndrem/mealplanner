@@ -51,12 +51,15 @@ describe("interpretShoppingNote", () => {
     const request = fetchMock.mock.calls[0];
     const body = JSON.parse(String(request?.[1]?.body));
 
-    expect(String(request?.[0])).toContain("gemini-3.6-flash");
+    expect(String(request?.[0])).toContain("gemini-3.5-flash-lite");
+    expect(body.generationConfig.thinkingConfig).toEqual({
+      thinkingLevel: "MINIMAL",
+    });
     expect(body.generationConfig.responseMimeType).toBe("application/json");
-    expect(body.generationConfig.responseSchema.properties.items.items.properties.categoryId.enum).toEqual([
-      "cat-dairy",
-      "cat-other",
-    ]);
+    expect(
+      body.generationConfig.responseSchema.properties.items.items.properties
+        .categoryId.enum,
+    ).toEqual(["cat-dairy", "cat-other"]);
     expect(body.contents[0].parts[0].text).toContain("- cat-dairy: Meieri");
     expect(body.contents[0].parts[0].text).toContain("2 liter melk");
     expect(result).toEqual({
