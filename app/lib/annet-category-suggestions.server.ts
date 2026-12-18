@@ -1,4 +1,7 @@
-import { COLLABORATION_CONFLICT_MESSAGE, matchesExpectedUpdatedAt } from "./collaboration.server";
+import {
+  COLLABORATION_CONFLICT_MESSAGE,
+  matchesExpectedUpdatedAt,
+} from "./collaboration.server";
 import { db } from "./db.server";
 import { updateFamilyShoppingItem } from "./family-shopping-write.server";
 import { formatDateOnly } from "./meal-plan-dates";
@@ -14,12 +17,14 @@ import {
   type AnnetCategoryOption,
   type AnnetCategoryReview,
 } from "./annet-category-suggestions";
+import {
+  GEMINI_THINKING_CONFIG,
+  GEMINI_TIMEOUT_MS,
+  geminiGenerateContentUrl,
+} from "./gemini.server";
 import { getFamilyStoreModeData } from "./shopping.server";
 import { updateManualShoppingItem } from "./shopping-write.server";
 import { listIngredientCategories } from "./store.server";
-
-const GEMINI_MODEL = "gemini-3.6-flash";
-const GEMINI_TIMEOUT_MS = 20_000;
 
 export async function suggestAnnetCategories({
   familyId,
@@ -45,9 +50,7 @@ export async function suggestAnnetCategories({
   }
 
   const batch = selectAnnetCategoryBatch(
-    trip.dueSectionGroups.flatMap((section) =>
-      section.items.map(toCandidate),
-    ),
+    trip.dueSectionGroups.flatMap((section) => section.items.map(toCandidate)),
   );
 
   if (batch.items.length === 0) {
@@ -66,7 +69,9 @@ export async function suggestAnnetCategories({
   const review: AnnetCategoryReview = {
     categories: categoryOptions,
     items: mergeAnnetCategorySuggestions({
-      allowedCategoryIds: new Set(categoryOptions.map((category) => category.id)),
+      allowedCategoryIds: new Set(
+        categoryOptions.map((category) => category.id),
+      ),
       annetCategoryId,
       items: batch.items,
       modelItems: interpreted.items,
@@ -277,7 +282,10 @@ function rowFromUpdate(
   );
 }
 
-function rowError(sourceKey: string, error: string): AnnetCategoryApplyResultRow {
+function rowError(
+  sourceKey: string,
+  error: string,
+): AnnetCategoryApplyResultRow {
   return { error, ok: false, sourceKey };
 }
 
@@ -332,40 +340,38 @@ async function requestAnnetCategorySuggestions({
   const prompt = buildAnnetCategoryPrompt({ categories, items });
 
   try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
-      {
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              properties: {
+    const response = await fetch(geminiGenerateContentUrl(apiKey), {
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            properties: {
+              items: {
                 items: {
-                  items: {
-                    properties: {
-                      categoryId: {
-                        enum: categories.map((category) => category.id),
-                        type: "STRING",
-                      },
-                      id: { type: "STRING" },
+                  properties: {
+                    categoryId: {
+                      enum: categories.map((category) => category.id),
+                      type: "STRING",
                     },
-                    required: ["id", "categoryId"],
-                    type: "OBJECT",
+                    id: { type: "STRING" },
                   },
-                  type: "ARRAY",
+                  required: ["id", "categoryId"],
+                  type: "OBJECT",
                 },
+                type: "ARRAY",
               },
-              required: ["items"],
-              type: "OBJECT",
             },
+            required: ["items"],
+            type: "OBJECT",
           },
-        }),
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-      },
-    );
+          thinkingConfig: GEMINI_THINKING_CONFIG,
+        },
+      }),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+    });
 
     if (!response.ok) {
       console.error("Gemini annet category error:", response.status);

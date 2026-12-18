@@ -69,7 +69,11 @@ describe("suggestAnnetCategories", () => {
       dueSectionGroups: [
         {
           items: [
-            annetItem({ name: "Melk", sourceKey: "manual-1", sourceType: "MANUAL" }),
+            annetItem({
+              name: "Melk",
+              sourceKey: "manual-1",
+              sourceType: "MANUAL",
+            }),
             annetItem({
               name: "Kylling",
               sourceKey: "generated-1",
@@ -113,7 +117,12 @@ describe("suggestAnnetCategories", () => {
 
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
 
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("gemini-3.6-flash");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      "gemini-3.5-flash-lite",
+    );
+    expect(body.generationConfig.thinkingConfig).toEqual({
+      thinkingLevel: "MINIMAL",
+    });
     expect(body.contents[0].parts[0].text).toContain("manual-1: Melk");
     expect(body.contents[0].parts[0].text).not.toContain("Kylling");
     expect(body.contents[0].parts[0].text).not.toContain("Ost");
@@ -150,7 +159,11 @@ describe("suggestAnnetCategories", () => {
       dueSectionGroups: [
         {
           items: [
-            annetItem({ name: "Melk", sourceKey: "manual-1", sourceType: "MANUAL" }),
+            annetItem({
+              name: "Melk",
+              sourceKey: "manual-1",
+              sourceType: "MANUAL",
+            }),
           ],
         },
       ],
@@ -311,14 +324,26 @@ describe("applyAnnetCategorySuggestions", () => {
     expect(updateManualShoppingItemMock).not.toHaveBeenCalled();
     expect(result.results).toEqual([
       { ok: true, sourceKey: "family-1" },
-      { error: annetCategoryMessages.notAnnet, ok: false, sourceKey: "manual-moved" },
+      {
+        error: annetCategoryMessages.notAnnet,
+        ok: false,
+        sourceKey: "manual-moved",
+      },
       {
         error: COLLABORATION_CONFLICT_MESSAGE,
         ok: false,
         sourceKey: "manual-stale",
       },
-      { error: annetCategoryMessages.stillAnnet, ok: false, sourceKey: "manual-annet" },
-      { error: annetCategoryMessages.badCategory, ok: false, sourceKey: "manual-foreign" },
+      {
+        error: annetCategoryMessages.stillAnnet,
+        ok: false,
+        sourceKey: "manual-annet",
+      },
+      {
+        error: annetCategoryMessages.badCategory,
+        ok: false,
+        sourceKey: "manual-foreign",
+      },
     ]);
   });
 
